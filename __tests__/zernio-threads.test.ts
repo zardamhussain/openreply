@@ -13,7 +13,7 @@ const {
 } = vi.hoisted(() => ({
   mockPrisma: {
     automation: { findMany: vi.fn() },
-    deliveryLog: { findUnique: vi.fn(), upsert: vi.fn() },
+    deliveryLog: { findUnique: vi.fn(), upsert: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
     socialAccount: { findFirst: vi.fn() },
   },
   mockCreateContainer: vi.fn(),
@@ -125,6 +125,7 @@ beforeEach(() => {
   mockPrisma.automation.findMany.mockResolvedValue([CAMPAIGN]);
   mockPrisma.deliveryLog.findUnique.mockResolvedValue(null);
   mockPrisma.deliveryLog.upsert.mockResolvedValue({});
+  mockPrisma.deliveryLog.updateMany.mockResolvedValue({ count: 1 });
   mockDecryptToken.mockReturnValue("plain_token");
   mockMatchKeywords.mockReturnValue({ matched: true, matchedKeyword: "LINK" });
   mockReserveWorkspaceDMSend.mockResolvedValue({
@@ -181,11 +182,10 @@ describe("Threads replies through Zernio", () => {
   it("records the delivery as sent", async () => {
     await processThreadsReply(job());
 
-    expect(mockPrisma.deliveryLog.upsert).toHaveBeenCalledWith(
+    expect(mockPrisma.deliveryLog.update).toHaveBeenCalledWith(
       expect.objectContaining({
-        create: expect.objectContaining({
+        data: expect.objectContaining({
           status: "SENT",
-          commentId: "reply_1",
         }),
       })
     );
@@ -198,9 +198,9 @@ describe("Threads replies through Zernio", () => {
       "Zernio did not confirm the Threads reply"
     );
 
-    expect(mockPrisma.deliveryLog.upsert).toHaveBeenCalledWith(
+    expect(mockPrisma.deliveryLog.update).toHaveBeenCalledWith(
       expect.objectContaining({
-        update: expect.objectContaining({ status: "FAILED" }),
+        data: expect.objectContaining({ status: "FAILED" }),
       })
     );
   });

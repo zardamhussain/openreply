@@ -11,7 +11,7 @@ const {
 } = vi.hoisted(() => ({
   mockPrisma: {
     automation: { findMany: vi.fn() },
-    deliveryLog: { findUnique: vi.fn(), upsert: vi.fn() },
+    deliveryLog: { findUnique: vi.fn(), upsert: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
     socialAccount: { findFirst: vi.fn() },
   },
   mockCreateContainer: vi.fn(),
@@ -96,6 +96,7 @@ beforeEach(() => {
   mockPrisma.automation.findMany.mockResolvedValue([CAMPAIGN]);
   mockPrisma.deliveryLog.findUnique.mockResolvedValue(null);
   mockPrisma.deliveryLog.upsert.mockResolvedValue({});
+  mockPrisma.deliveryLog.updateMany.mockResolvedValue({ count: 1 });
   mockDecryptToken.mockReturnValue("plain_token");
   mockMatchKeywords.mockReturnValue({ matched: true, matchedKeyword: "LINK" });
   mockReserveWorkspaceDMSend.mockResolvedValue({
@@ -129,12 +130,10 @@ describe("Threads reply delivery", () => {
   it("records the delivery as sent", async () => {
     await processThreadsReply(job());
 
-    expect(mockPrisma.deliveryLog.upsert).toHaveBeenCalledWith(
+    expect(mockPrisma.deliveryLog.update).toHaveBeenCalledWith(
       expect.objectContaining({
-        create: expect.objectContaining({
+        data: expect.objectContaining({
           status: "SENT",
-          commentId: "reply_1",
-          socialAccountId: "account_row_1",
         }),
       })
     );
@@ -204,15 +203,15 @@ describe("Threads reply delivery", () => {
 
     await expect(processThreadsReply(job())).rejects.toThrow("Threads is down");
 
-    expect(mockPrisma.deliveryLog.upsert).toHaveBeenCalledWith(
+    expect(mockPrisma.deliveryLog.update).toHaveBeenCalledWith(
       expect.objectContaining({
-        update: expect.objectContaining({ status: "FAILED" }),
+        data: expect.objectContaining({ status: "FAILED" }),
       })
     );
   });
 
-  it("gives the workspace allowance back when the reply was never delivered", async () => {
-    mockPublish.mockRejectedValue(new Error("Threads is down"));
+  it("gives the workspace allowance back when container creation fails", async () => {
+    mockCreateContainer.mockRejectedValue(new Error("Threads is down"));
 
     await expect(processThreadsReply(job())).rejects.toThrow("Threads is down");
 
@@ -234,9 +233,9 @@ describe("Threads reply delivery", () => {
     await processThreadsReply(job());
 
     expect(mockCreateContainer).not.toHaveBeenCalled();
-    expect(mockPrisma.deliveryLog.upsert).toHaveBeenCalledWith(
+    expect(mockPrisma.deliveryLog.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        create: expect.objectContaining({ status: "SKIPPED_PLAN_LIMIT" }),
+        data: expect.objectContaining({ status: "SKIPPED_PLAN_LIMIT" }),
       })
     );
   });
@@ -251,9 +250,9 @@ describe("Threads reply delivery", () => {
       "Invalid OAuth token"
     );
 
-    expect(mockPrisma.deliveryLog.upsert).toHaveBeenCalledWith(
+    expect(mockPrisma.deliveryLog.update).toHaveBeenCalledWith(
       expect.objectContaining({
-        update: expect.objectContaining({ deliveryUnconfirmed: true }),
+        data: expect.objectContaining({ deliveryUnconfirmed: true }),
       })
     );
   });
@@ -278,4 +277,20 @@ describe("Threads reply delivery", () => {
     const text = mockCreateContainer.mock.calls[0][1].text as string;
     expect(text.match(/\/r\/abc123/g)).toHaveLength(1);
   });
+});
+
+
+it("does not send when a simultaneous webhook already claimed the reply", async () => {
+  mockPrisma.deliveryLog.updateMany.mockResolvedValue({ count: 0 });
+  await processThreadsReply(job());
+  expect(mockPublish).not.toHaveBeenCalled();
+  expect(mockReleaseWorkspaceDMReservation).toHaveBeenCalled();
+});
+
+it("keeps an ambiguous network failure after publication from being retried", async () => {
+  mockPublish.mockRejectedValue(new TypeError("network connection lost"));
+  await expect(processThreadsReply(job())).rejects.toThrow("network connection lost");
+  expect(mockPrisma.deliveryLog.update).toHaveBeenCalledWith(expect.objectContaining({
+    data: expect.objectContaining({ deliveryUnconfirmed: true }),
+  }));
 });

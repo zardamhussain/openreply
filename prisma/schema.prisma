@@ -18,6 +18,7 @@ model User {
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
+  scheduledPosts      ScheduledPost[]
   accounts          Account[]
   sessions          Session[]
   ownedWorkspaces   Workspace[]       @relation("WorkspaceOwner")
@@ -85,6 +86,7 @@ model Workspace {
   linkClicks        LinkClick[]
   webhookEvents     WebhookEvent[]
   operationalEvents OperationalEvent[]
+  scheduledPosts     ScheduledPost[]
   serviceKeys       ServiceKey[]
 
   @@index([ownerId])
@@ -100,8 +102,56 @@ model WorkspaceMember {
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  oauthGrants McpOAuthGrant[]
+
   @@unique([workspaceId, userId])
   @@index([userId])
+}
+
+model McpOAuthClient {
+  id           String   @id @default(cuid())
+  name         String
+  redirectUris String[]
+  grantTypes   String[]
+  createdAt    DateTime @default(now())
+  grants       McpOAuthGrant[]
+
+  @@index([createdAt])
+}
+
+model McpOAuthGrant {
+  id            String   @id @default(cuid())
+  clientId      String
+  workspaceId   String
+  userId        String
+  redirectUri   String
+  resource      String
+  scopes        String[]
+  codeHash      String   @unique
+  codeChallenge String
+  codeExpiresAt DateTime
+  codeUsedAt    DateTime?
+  revokedAt     DateTime?
+  createdAt     DateTime @default(now())
+  client        McpOAuthClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  member        WorkspaceMember @relation(fields: [workspaceId, userId], references: [workspaceId, userId], onDelete: Cascade)
+  tokens        McpOAuthToken[]
+
+  @@index([workspaceId, userId])
+  @@index([clientId])
+}
+
+model McpOAuthToken {
+  id               String   @id @default(cuid())
+  grantId          String
+  accessHash       String   @unique
+  accessExpiresAt  DateTime
+  refreshHash      String?  @unique
+  refreshExpiresAt DateTime?
+  rotatedAt        DateTime?
+  grant            McpOAuthGrant @relation(fields: [grantId], references: [id], onDelete: Cascade)
+
+  @@index([grantId])
 }
 
 model ServiceKey {
@@ -164,6 +214,7 @@ model SocialAccount {
   zernioConnectionId String?
   accessToken       String
   tokenExpiresAt    DateTime?
+  publishingGranted  Boolean?
   webhookSubscribed Boolean        @default(false)
   connectedAt       DateTime       @default(now())
   updatedAt         DateTime       @updatedAt
@@ -173,6 +224,7 @@ model SocialAccount {
   deliveryLogs      DeliveryLog[]
   linkClicks        LinkClick[]
   followerSnapshots FollowerSnapshot[]
+  postTargets        ScheduledPostTarget[]
   zernioConnection  ZernioConnection? @relation(fields: [zernioConnectionId], references: [id], onDelete: SetNull)
 
   @@unique([platform, platformUserId])
@@ -201,6 +253,7 @@ model FollowerSnapshot {
 }
 
 model Automation {
+  scheduledTarget    ScheduledPostTarget?
   id                 String   @id @default(cuid())
   workspaceId        String
   socialAccountId    String
@@ -374,6 +427,7 @@ model WebhookEvent {
 
   workspace Workspace? @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
 
+  @@index([workspaceId, object, createdAt])
   @@index([workspaceId])
   @@index([status])
 }
@@ -469,4 +523,102 @@ model ZernioConnection {
 model PostbackDelivery {
   id String @id
   createdAt DateTime @default(now())
+}
+
+enum PublishingStatus {
+  DRAFT
+  SCHEDULED
+  PREPARING
+  PUBLISHING
+  PUBLISHED
+  RETRY_PENDING
+  PUBLICATION_UNKNOWN
+  FAILED
+  CANCELLED
+}
+
+enum ActivationStatus {
+  NOT_CONFIGURED
+  PENDING
+  ACTIVATING
+  ACTIVE
+  RETRY_PENDING
+  FAILED
+}
+
+model ScheduledPost {
+  id                  String                @id @default(cuid())
+  workspaceId         String
+  workspace           Workspace             @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdById         String?
+  createdBy           User?                 @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  caption             String                @default("")
+  originalScheduledAt DateTime?
+  requestHash         String?
+  scheduledAt         DateTime?
+  timezone            String                @default("UTC")
+  revision            Int                   @default(1)
+  idempotencyKey      String?
+  cancelledAt         DateTime?
+  createdAt           DateTime              @default(now())
+  updatedAt           DateTime              @updatedAt
+  targets             ScheduledPostTarget[]
+  media               ScheduledPostMedia[]
+
+  @@unique([workspaceId, idempotencyKey])
+  @@index([workspaceId, createdAt, id])
+}
+
+model ScheduledPostMedia {
+  id              String        @id @default(cuid())
+  postId          String
+  post            ScheduledPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  url             String        @map("storageKey")
+  mimeType        String
+  sizeBytes       Int?
+  width           Int?
+  height          Int?
+  durationSeconds Float?
+  position        Int
+
+  @@unique([postId, position])
+}
+
+model ScheduledPostTarget {
+  id                    String           @id @default(cuid())
+  postId                String
+  post                  ScheduledPost    @relation(fields: [postId], references: [id], onDelete: Cascade)
+  socialAccountId       String?
+  socialAccount         SocialAccount?   @relation(fields: [socialAccountId], references: [id], onDelete: SetNull)
+  platform              SocialPlatform
+  provider              AccountProvider
+  caption               String?
+  status                PublishingStatus @default(DRAFT)
+  providerPostId        String?
+  containerId           String?
+  providerState         Json?
+  publicationGeneration Int              @default(1)
+  nativePostId          String?
+  postUrl               String?
+  publishedAt           DateTime?
+  attempts              Int              @default(0)
+  lastAttemptAt         DateTime?
+  nextAttemptAt         DateTime?
+  lastErrorCode         String?
+  lastError             String?
+  leaseUntil            DateTime?
+  leaseToken            String?
+  campaignConfig        Json?
+  campaignStatus        ActivationStatus @default(NOT_CONFIGURED)
+  campaignId            String?          @unique
+  campaign              Automation?      @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  activatedAt           DateTime?
+  commentsRecoveredAt   DateTime?
+  campaignAttempts      Int              @default(0)
+  campaignError         String?
+
+  @@unique([postId, socialAccountId])
+  @@index([status, nextAttemptAt, id])
+  @@index([campaignStatus, nextAttemptAt])
+  @@index([providerPostId])
 }

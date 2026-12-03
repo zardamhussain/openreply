@@ -87,12 +87,13 @@ export function verifyOAuthState(state: string | null): OAuthStatePayload | null
   }
 }
 
-export function getAuthorizationUrl(redirectUri: string, state: string): string {
+export function getAuthorizationUrl(redirectUri: string, state: string, publishing = false): string {
   const params = new URLSearchParams({
     client_id: requireEnv("INSTAGRAM_APP_ID"),
     redirect_uri: redirectUri,
     scope:
-      "instagram_business_basic,instagram_business_manage_messages,instagram_business_manage_comments,instagram_business_manage_insights",
+      "instagram_business_basic,instagram_business_manage_messages,instagram_business_manage_comments,instagram_business_manage_insights" +
+      (publishing ? ",instagram_business_content_publish" : ""),
     response_type: "code",
     state,
   });
@@ -103,7 +104,7 @@ export function getAuthorizationUrl(redirectUri: string, state: string): string 
 export async function exchangeCodeForToken(
   code: string,
   redirectUri: string
-): Promise<{ accessToken: string; userId: string }> {
+): Promise<{ accessToken: string; userId: string; publishingGranted: boolean | null }> {
   const body = new URLSearchParams({
     client_id: requireEnv("INSTAGRAM_APP_ID"),
     client_secret: requireEnv("INSTAGRAM_APP_SECRET"),
@@ -119,16 +120,17 @@ export async function exchangeCodeForToken(
   });
 
   if (!response.ok) {
-    const error = await response.json();
-    throw new Error(
-      `Token exchange failed: ${error.error_message || JSON.stringify(error)}`
-    );
+    throw new Error(`Instagram token exchange failed (HTTP ${response.status}).`);
   }
 
-  const data = await response.json();
+  const payload = await response.json();
+  const data = Array.isArray(payload?.data) ? payload.data[0] : payload;
+  if (!data?.access_token || !data.user_id) throw new Error("Instagram returned an incomplete token response.");
   return {
     accessToken: data.access_token,
     userId: String(data.user_id),
+    publishingGranted: Array.isArray(data.permissions) ? data.permissions.includes("instagram_business_content_publish") :
+      typeof data.permissions === "string" ? data.permissions.split(/[,\s]+/).includes("instagram_business_content_publish") : null,
   };
 }
 

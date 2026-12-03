@@ -1,3 +1,4 @@
+import { claimCommentDelivery, MAX_COMMENT_SEND_ATTEMPTS } from "./comment-delivery";
 import { Job } from "bullmq";
 import { prisma } from "@/lib/db/client";
 import { decryptToken } from "@/lib/meta/oauth";
@@ -23,17 +24,12 @@ import { TRACKED_LINK_ORDER } from "@/lib/tracking/link-order";
  */
 
 /**
- * How many delivery attempts one reply gets. A retry that runs out of
- * attempts leaves the row FAILED so the delivery log shows what happened.
- */
-const MAX_SEND_ATTEMPTS = 3;
-
-/**
  * A Threads reply that fails in a way no retry will fix — the account lost
  * access, the post is gone, the reply was already published. Retrying these
  * only burns attempts.
  */
 class UnrecoverableThreadsError extends Error {}
+class UnconfirmedThreadsReply extends Error {}
 
 function isUnrecoverable(error: unknown): boolean {
   if (error instanceof ThreadsApiError) {
@@ -64,6 +60,7 @@ async function findMatchingCampaigns(job: Job<ProcessThreadsReplyJob>) {
   return prisma.automation.findMany({
     where: {
       isActive: true,
+      ...(job.data.campaignId ? { id: job.data.campaignId } : {}),
       ...(accountConnectionId ? { socialAccountId: accountConnectionId } : {}),
       socialAccount: { platform: "THREADS", platformUserId: threadsUserId },
       OR: [
@@ -117,7 +114,14 @@ async function publishReply({
     replyToId: replyId,
     text,
   });
-  return publishThreadsContainer(accessToken, threadsUserId, container.id);
+  try {
+    const reply = await publishThreadsContainer(accessToken, threadsUserId, container.id);
+    if (!reply?.id) throw new Error("Threads did not confirm the published reply.");
+  } catch (error) {
+    if (error instanceof ThreadsApiError &&
+        [4, 10, 17, 32, 33, 100, 190, 200, 429, 613].includes(error.code)) throw error;
+    throw new UnconfirmedThreadsReply(error instanceof Error ? error.message : "Reply delivery is unconfirmed.");
+  }
 }
 
 /**
@@ -160,17 +164,17 @@ async function publishReplyViaZernio({
   });
 
   if (!result?.data?.commentId)
-    throw new Error("Zernio did not confirm the Threads reply");
+    throw new UnconfirmedThreadsReply("Zernio did not confirm the Threads reply");
 }
 
 export async function processThreadsReply(
   job: Job<ProcessThreadsReplyJob>
 ): Promise<void> {
-  const { threadsUserId, replyId, replyText, replierUsername, rootPostId } =
+  const { threadsUserId, replyId, replyText, replierUsername, rootPostId, accountConnectionId } =
     job.data;
 
   const account = await prisma.socialAccount.findFirst({
-    where: { platform: "THREADS", platformUserId: threadsUserId },
+    where: { platform: "THREADS", platformUserId: threadsUserId, ...(accountConnectionId ? { id: accountConnectionId } : {}) },
     select: {
       id: true,
       workspaceId: true,
@@ -207,31 +211,18 @@ export async function processThreadsReply(
     // Already answered, or still retrying: nothing left to do.
     if (existingLog?.status === "SENT") continue;
     if (existingLog?.deliveryUnconfirmed) continue;
-    if ((existingLog?.attempts ?? 0) >= MAX_SEND_ATTEMPTS) continue;
+    if ((existingLog?.attempts ?? 0) >= MAX_COMMENT_SEND_ATTEMPTS) continue;
 
-    const reservation = await reserveWorkspaceDMSend(automation.workspaceId);
-    if (!reservation.allowed) {
-      await prisma.deliveryLog.upsert({
-        where: { automationId_commentId: { automationId: automation.id, commentId: replyId } },
-        create: {
-          workspaceId: automation.workspaceId,
-          automationId: automation.id,
-          socialAccountId: automation.socialAccountId,
-          commenterId: replierUsername ?? replyId,
-          commenterName: replierUsername ?? null,
-          commentText: replyText,
-          commentId: replyId,
-          matchedKeyword: matchResult.matchedKeyword,
-          status: "SKIPPED_PLAN_LIMIT",
-          errorMessage: "Workspace reply limit reached",
-        },
-        update: {
-          status: "SKIPPED_PLAN_LIMIT",
-          errorMessage: "Workspace reply limit reached",
-        },
-      });
-      continue;
-    }
+    const where = { automationId_commentId: { automationId: automation.id, commentId: replyId } };
+    await prisma.deliveryLog.upsert({
+      where,
+      create: {
+        workspaceId: automation.workspaceId, automationId: automation.id, socialAccountId: account.id,
+        commenterId: replierUsername ?? replyId, commenterName: replierUsername,
+        commentText: replyText, commentId: replyId, matchedKeyword: matchResult.matchedKeyword,
+      },
+      update: {},
+    });
 
     const text = withTrackedLink(
       renderMessageWithTracking({
@@ -241,6 +232,20 @@ export async function processThreadsReply(
       }),
       automation.trackedLinks[0]
     );
+
+    const reservation = await reserveWorkspaceDMSend(automation.workspaceId);
+    if (!reservation.allowed) {
+      // A competing delivery could already be SENT or in flight.
+      await prisma.deliveryLog.updateMany({ where: {
+        automationId: automation.id, commentId: replyId, deliveryUnconfirmed: false, status: { not: "SENT" },
+      }, data: { status: "SKIPPED_PLAN_LIMIT", errorMessage: "Workspace reply limit reached" } });
+      continue;
+    }
+
+    if (!(await claimCommentDelivery(automation.id, replyId, "dm"))) {
+      await releaseWorkspaceDMReservation(automation.workspaceId, reservation.periodStart);
+      continue;
+    }
 
     try {
       if (account.provider === "ZERNIO") {
@@ -254,67 +259,23 @@ export async function processThreadsReply(
         const accessToken = decryptToken(account.accessToken);
         await publishReply({ accessToken, threadsUserId, replyId, text });
       }
-
-      await prisma.deliveryLog.upsert({
-        where: { automationId_commentId: { automationId: automation.id, commentId: replyId } },
-        create: {
-          workspaceId: automation.workspaceId,
-          automationId: automation.id,
-          socialAccountId: automation.socialAccountId,
-          commenterId: replierUsername ?? replyId,
-          commenterName: replierUsername ?? null,
-          commentText: replyText,
-          commentId: replyId,
-          matchedKeyword: matchResult.matchedKeyword,
-          status: "SENT",
-          sentAt: new Date(),
-          attempts: 1,
-        },
-        update: {
-          status: "SENT",
-          sentAt: new Date(),
-          errorMessage: null,
-          attempts: { increment: 1 },
-        },
-      });
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unknown error";
 
-      // A reply that was never delivered must not count against the
-      // workspace's monthly send allowance.
-      await releaseWorkspaceDMReservation(
-        automation.workspaceId,
-        reservation.periodStart
-      );
-
-      await prisma.deliveryLog.upsert({
-        where: { automationId_commentId: { automationId: automation.id, commentId: replyId } },
-        create: {
-          workspaceId: automation.workspaceId,
-          automationId: automation.id,
-          socialAccountId: automation.socialAccountId,
-          commenterId: replierUsername ?? replyId,
-          commenterName: replierUsername ?? null,
-          commentText: replyText,
-          commentId: replyId,
-          matchedKeyword: matchResult.matchedKeyword,
-          status: "FAILED",
-          errorMessage: message,
-          attempts: 1,
-          deliveryUnconfirmed: isUnrecoverable(error),
-        },
-        update: {
-          status: "FAILED",
-          errorMessage: message,
-          attempts: { increment: 1 },
-          deliveryUnconfirmed: isUnrecoverable(error),
-        },
-      });
-
+      const uncertain = error instanceof UnconfirmedThreadsReply ||
+        (account.provider === "ZERNIO" && error instanceof MetaApiError && error.code >= 500);
+      if (!uncertain) await releaseWorkspaceDMReservation(automation.workspaceId, reservation.periodStart);
+      await prisma.deliveryLog.update({ where, data: {
+        status: "FAILED", errorMessage: message, deliveryUnconfirmed: uncertain || isUnrecoverable(error),
+      } });
       if (isUnrecoverable(error)) {
         throw new UnrecoverableThreadsError(message);
       }
       throw error;
     }
+    // Keep the durable claim if this write fails after the provider accepted the reply.
+    await prisma.deliveryLog.update({ where, data: {
+      status: "SENT", sentAt: new Date(), deliveryUnconfirmed: false, errorMessage: null,
+    } });
   }
 }

@@ -1,0 +1,457 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useRef, useState, useSyncExternalStore } from "react";
+import { publicMediaUrl, mediaTypeFromUrl } from "@/lib/scheduler/media";
+import AccountAvatar from "./account-avatar";
+import { scheduledInstants } from "@/lib/posts/time";
+import { CommentAutomation } from "./comment-automation";
+import type { PendingCampaignInput } from "@/lib/campaigns/config";
+import { button, field, primary, label, MediaPreview } from "./post-elements";
+
+type Platform = "INSTAGRAM" | "THREADS";
+type Account = {
+  id: string;
+  username: string;
+  platform: Platform;
+  provider: string;
+  expired: boolean;
+  publishingGranted: boolean | null;
+};
+type Asset = {
+  url: string;
+  mimeType: string;
+};
+type Target = {
+  socialAccountId: string;
+  caption?: string | null;
+  campaignConfig?: PendingCampaignInput | null;
+};
+type Existing = {
+  id: string;
+  revision: number;
+  caption: string;
+  timezone: string;
+  scheduledAt?: string;
+  media: Asset[];
+  targets: {
+    socialAccountId: string;
+    caption: string | null;
+    campaignConfig: unknown;
+  }[];
+};
+const subscribeTimezone = () => () => {};
+const browserTimezone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+const section = "panel rounded p-5 space-y-4";
+function wallTime(date: string, zone: string) {
+  return new Intl.DateTimeFormat("sv-SE", {
+    timeZone: zone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  })
+    .format(new Date(date))
+    .replace(" ", "T");
+}
+export default function PostComposer({
+  accounts,
+  existing,
+  date,
+}: {
+  accounts: Account[];
+  existing: Existing | null;
+  date?: string;
+}) {
+  const router = useRouter();
+  const [targets, setTargets] = useState<Target[]>(
+    (existing?.targets as Target[]) ?? [],
+  );
+  const [caption, setCaption] = useState(existing?.caption ?? "");
+  const [media, setMedia] = useState<Asset[]>(existing?.media ?? []);
+  const detectedZone = useSyncExternalStore(
+    subscribeTimezone,
+    browserTimezone,
+    () => "UTC",
+  );
+  const [chosenZone, setZone] = useState(existing?.timezone);
+  const zone = chosenZone ?? detectedZone;
+  const [local, setLocal] = useState(
+    existing?.scheduledAt
+      ? wallTime(existing.scheduledAt, zone)
+      : date
+        ? date + "T10:00"
+        : "",
+  );
+  const [occurrence, setOccurrence] = useState(existing?.scheduledAt ?? "");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [link, setLink] = useState("");
+  const [manualType, setManualType] = useState<string | null>(null);
+  const [checkingLink, setCheckingLink] = useState(false);
+  const [linkError, setLinkError] = useState("");
+  const lock = useRef(false),
+    key = useRef("");
+  const instants = scheduledInstants(local, zone).map((d) => d.toISOString());
+  const instant =
+    instants.length === 1
+      ? instants[0]
+      : instants.find((i) => i === occurrence);
+  function patch(id: string, value: Partial<Target>) {
+    setTargets((all) =>
+      all.map((t) => (t.socialAccountId === id ? { ...t, ...value } : t)),
+    );
+  }
+  async function addMedia(event: React.FormEvent) {
+    event.preventDefault();
+    if (checkingLink || busy) return;
+    setCheckingLink(true);
+    try {
+      const url = publicMediaUrl(link.trim());
+      let mimeType: string | undefined = mediaTypeFromUrl(url) ?? (manualType || undefined);
+      if (!mimeType) {
+        try {
+          const response = await fetch(url, { method: "HEAD", credentials: "omit", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(5000) });
+          const type = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
+          if (response.ok && type && ["image/jpeg", "image/png", "video/mp4"].includes(type)) mimeType = type;
+          else if (response.ok && type && /^(image|video)\//.test(type)) {
+            setLinkError("This file format is unsupported. Use JPEG, PNG or MP4.");
+            return;
+          }
+        } catch { /* The media host may disallow browser metadata requests. */ }
+      }
+      if (!mimeType) {
+        setManualType("");
+        setLinkError("Couldn't detect the file format. Select it to add this link.");
+        return;
+      }
+      const asset = { url, mimeType };
+      setMedia((items) => [...items, asset]);
+      setManualType(null);
+      setLink("");
+      setLinkError("");
+    } catch (e) {
+      setLinkError(e instanceof Error ? e.message : "Enter a public HTTPS link.");
+    } finally { setCheckingLink(false); }
+  }
+  function move(index: number, delta: number) {
+    setMedia((items) => {
+      const copy = [...items];
+      [copy[index], copy[index + delta]] = [copy[index + delta], copy[index]];
+      return copy;
+    });
+  }
+  async function save(intent: "draft" | "publish" | "schedule") {
+    if (lock.current) return;
+    lock.current = true;
+    setBusy(true);
+    setError("");
+    key.current ||= crypto.randomUUID();
+    try {
+      const res = await fetch(
+        existing ? "/api/posts/" + existing.id : "/api/posts",
+        {
+          method: existing ? "PUT" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            caption,
+            targets,
+            media,
+            timezone: zone,
+            scheduledAt: instant,
+            intent,
+            revision: existing?.revision,
+            idempotencyKey: key.current,
+          }),
+        },
+      );
+      const result = await res.json();
+      if (!res.ok) throw new Error(result.error);
+      router.push("/posts/" + result.data.id);
+      router.refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to save.");
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+  return (
+    <main className="max-w-5xl space-y-6">
+      <Link href="/posts" className="text-sm text-muted">
+        ← Posts
+      </Link>
+      <h1 className="text-3xl font-semibold">
+        {existing ? "Edit post" : "Create post"}
+      </h1>
+      <section className={section}>
+        <h2 className="font-semibold">Publish to</h2>
+        {!accounts.length && (
+          <Link className="underline" href="/settings">
+            Connect a social account
+          </Link>
+        )}
+        {accounts.map((a) => (
+          <div key={a.id}>
+            <label>
+              <input
+                type="checkbox"
+                checked={targets.some((t) => t.socialAccountId === a.id)}
+                onChange={(e) =>
+                  setTargets((all) =>
+                    e.target.checked
+                      ? [...all, { socialAccountId: a.id }]
+                      : all.filter((t) => t.socialAccountId !== a.id),
+                  )
+                }
+              />{" "}
+              <AccountAvatar
+                id={a.id}
+                platform={a.platform}
+                username={a.username}
+              />{" "}
+              {label(a.platform)} · @{a.username} ·{" "}
+              {a.expired ? "Expired" : "Connected"}
+            </label>
+            {a.platform === "INSTAGRAM" &&
+              a.provider === "META" &&
+              a.publishingGranted !== true && (
+                <a
+                  href="/api/instagram/connect?publishing=1"
+                  className="ml-2 text-warning underline"
+                >
+                  Verify publishing permission · Reconnect
+                </a>
+              )}
+            {a.expired && (
+              <Link href="/settings" className="ml-2 text-warning underline">
+                Token expired · Reconnect
+              </Link>
+            )}
+          </div>
+        ))}
+      </section>
+      <section className={section}>
+        <label className="block font-semibold">
+          Caption
+          <textarea
+            aria-label="Caption"
+            className={field + " mt-2 block w-full"}
+            rows={5}
+            value={caption}
+            onChange={(e) => setCaption(e.target.value)}
+          />
+        </label>
+        <form onSubmit={addMedia} className="flex flex-wrap items-end gap-2">
+          <label className="grow">
+            Public media URL
+            <input
+              className={field + " mt-1 block w-full"}
+              type="url"
+              required
+              placeholder="https://example.com/photo.jpg"
+              disabled={checkingLink || busy}
+              value={link}
+              onChange={(e) => {
+                setLink(e.target.value);
+                setManualType(null);
+                setLinkError("");
+              }}
+            />
+          </label>
+          {manualType !== null && <label>
+            Format
+            <select
+              className={field + " mt-1 block"}
+              value={manualType}
+              onChange={(e) => setManualType(e.target.value)}
+            >
+              <option value="">Choose format</option>
+              <option value="image/jpeg">JPEG image</option>
+              <option value="image/png">PNG image</option>
+              <option value="video/mp4">MP4 video</option>
+            </select>
+          </label>}
+          <button type="submit" className={button} disabled={busy || checkingLink || manualType === "" || !link.trim()}>
+            {checkingLink ? "Checking link…" : "Add media"}
+          </button>
+        </form>
+        {linkError && <p role="alert" className="text-warning">{linkError}</p>}
+        <div className="flex flex-wrap gap-4">
+          {media.map((a, i) => (
+            <div key={a.url + i} className="max-w-48 space-y-2">
+              <MediaPreview asset={a} />
+              <div className="flex gap-2">
+                <button
+                  className={button}
+                  aria-label="Move earlier"
+                  disabled={!i}
+                  onClick={() => move(i, -1)}
+                >
+                  ←
+                </button>
+                <button
+                  className={button}
+                  aria-label="Move later"
+                  disabled={i === media.length - 1}
+                  onClick={() => move(i, 1)}
+                >
+                  →
+                </button>
+                <button
+                  className={button}
+                  onClick={() => setMedia((m) => m.filter((_, j) => i !== j))}
+                >
+                  Remove
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+      {targets.map((t) => {
+        const a = accounts.find((a) => a.id === t.socialAccountId);
+        if (!a) return null;
+        const text = t.caption ?? caption;
+        return (
+          <section className={section} key={a.id}>
+            <h2 className="font-semibold">
+              {label(a.platform)} · @{a.username}
+            </h2>
+            <label>
+              <input
+                type="checkbox"
+                checked={t.caption != null}
+                onChange={(e) =>
+                  patch(a.id, { caption: e.target.checked ? caption : null })
+                }
+              />{" "}
+              Customize caption
+            </label>
+            {t.caption != null && (
+              <textarea
+                aria-label={label(a.platform) + " caption"}
+                className={field + " block w-full"}
+                value={t.caption}
+                onChange={(e) => patch(a.id, { caption: e.target.value })}
+              />
+            )}
+            <p className="text-xs text-muted">
+              {Array.from(text).length} /{" "}
+              {a.platform === "THREADS" ? 500 : 2200} characters
+            </p>
+            <details>
+              <summary>Illustrative {label(a.platform)} preview</summary>
+              <article className="my-3 max-w-sm space-y-2 rounded border border-border p-4">
+                <strong>@{a.username}</strong>
+                {a.platform === "INSTAGRAM" && media[0] && (
+                  <MediaPreview asset={media[0]} />
+                )}
+                <p className="whitespace-pre-wrap">{text}</p>
+                {a.platform === "THREADS" && media[0] && (
+                  <MediaPreview asset={media[0]} />
+                )}
+              </article>
+            </details>
+            <h3 className="font-semibold">Comment automation</h3>
+            <CommentAutomation
+              platform={a.platform}
+              value={t.campaignConfig ?? null}
+              onChange={(campaignConfig) => patch(a.id, { campaignConfig })}
+            />
+          </section>
+        );
+      })}
+      <section className={section}>
+        <h2 className="font-semibold">Publishing schedule</h2>
+        <div className="flex flex-wrap gap-4">
+          <label>
+            Date and time{" "}
+            <input
+              className={field}
+              type="datetime-local"
+              value={local}
+              onChange={(e) => setLocal(e.target.value)}
+            />
+          </label>
+          <label>
+            Timezone{" "}
+            <select
+              className={field}
+              value={zone}
+              onChange={(e) => setZone(e.target.value)}
+            >
+              {Array.from(
+                new Set([zone, "UTC", ...Intl.supportedValuesOf("timeZone")]),
+              ).map((z) => (
+                <option key={z}>{z}</option>
+              ))}
+            </select>
+          </label>
+        </div>
+        {local && !instants.length && (
+          <p role="alert">
+            This local time does not exist. Choose another time.
+          </p>
+        )}
+        {instants.length > 1 && (
+          <label>
+            This time occurs twice.{" "}
+            <select
+              className={field}
+              value={occurrence}
+              onChange={(e) => setOccurrence(e.target.value)}
+            >
+              <option value="">Select an occurrence</option>
+              {instants.map((i) => (
+                <option key={i} value={i}>
+                  {i} UTC
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {instant && (
+          <p>
+            {local.replace("T", " ")} · {zone} ({instant})
+          </p>
+        )}
+        <p className="text-sm text-muted">
+          {targets.length} publishing destination(s) · {media.length} media
+          item(s) · {targets.filter((t) => t.campaignConfig).length} campaign(s)
+          to activate
+        </p>
+        {error && (
+          <p role="alert" className="text-warning">
+            {error}
+          </p>
+        )}
+        <div className="flex flex-wrap gap-3">
+          <button
+            className={button}
+            disabled={busy || !!link.trim() || !targets.length}
+            onClick={() => save("draft")}
+          >
+            Save draft
+          </button>
+          <button
+            className={button}
+            disabled={busy || !!link.trim() || !targets.length}
+            onClick={() => save("publish")}
+          >
+            Publish now
+          </button>
+          <button
+            className={primary}
+            disabled={busy || !!link.trim() || !targets.length || !instant}
+            onClick={() => save("schedule")}
+          >
+            Schedule post
+          </button>
+        </div>
+      </section>
+    </main>
+  );
+}

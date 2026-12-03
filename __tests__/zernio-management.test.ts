@@ -23,7 +23,7 @@ describe('Zernio workspace management', () => {
   it('reuses only this installation webhook and preserves other subscriptions', async () => {
     request.mockResolvedValueOnce({ webhooks: [{ _id: 'other', url: 'https://customer.example/hook' }, { _id: 'ours', url: 'https://open.example/api/zernio/webhook/ws/zc_1' }] }).mockResolvedValueOnce({});
     expect(await ensureWebhook({ apiKey: 'key', workspaceId: 'ws', secret: 'secret', baseUrl: 'https://open.example', connectionId: 'zc_1' })).toBe('ours');
-    expect(request.mock.calls[1][0]).toMatchObject({ method: 'PUT', body: { _id: 'ours', secret: 'secret', isActive: true, events: ['comment.received', 'message.received', 'message.read'] } });
+    expect(request.mock.calls[1][0]).toMatchObject({ method: 'PUT', body: { _id: 'ours', secret: 'secret', isActive: true, events: ['comment.received', 'message.received', 'message.read', 'post.platform.published', 'post.platform.failed', 'post.published', 'post.partial', 'post.failed', 'post.cancelled'] } });
     expect(request.mock.calls).toHaveLength(2);
   });
   it('creates a distinct subscription when only unrelated webhooks exist', async () => {

@@ -25,7 +25,9 @@ export function proxy(request: NextRequest) {
     return NextResponse.redirect(loginUrl);
   }
 
-  if (isLogin && isAuthenticated) {
+  // A session cookie can outlive its database session. Let sign-in flows
+  // that carry a return URL complete even when a stale cookie is present.
+  if (isLogin && isAuthenticated && !request.nextUrl.searchParams.has("callbackUrl")) {
     return NextResponse.redirect(new URL("/dashboard", request.url));
   }
 

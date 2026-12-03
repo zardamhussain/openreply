@@ -67,15 +67,16 @@ function errMessage(error: unknown): string {
 }
 
 /** One reconciliation pass across every active campaign. */
-export async function reconcileComments(): Promise<void> {
+export async function reconcileComments(campaignId?: string): Promise<void> {
   const automations = await prisma.automation.findMany({
     // Only Instagram campaigns: this pass polls Instagram comments. A Threads
     // campaign is answered from the Threads webhook, not from here.
-    where: { isActive: true, socialAccount: { platform: "INSTAGRAM" } },
+    where: { ...(campaignId ? { id: campaignId } : {}), isActive: true, socialAccount: { platform: "INSTAGRAM" } },
     select: {
       id: true,
       name: true,
       createdAt: true,
+      scheduledTarget: { select: { post: { select: { createdAt: true } }, nativePostId: true, socialAccountId: true } },
       postId: true,
       matchAnyPost: true,
       matchAnyWord: true,
@@ -117,6 +118,7 @@ export async function reconcileComments(): Promise<void> {
       })
     );
     await recordSweep(automation.workspaceId, stat);
+    if (campaignId && stat.errors.length) throw new Error("Instagram comment reconciliation needs another attempt.");
   }
 }
 
@@ -129,6 +131,7 @@ async function sweepCampaign({
     id: string;
     name: string;
     createdAt: Date;
+    scheduledTarget?: { post: { createdAt: Date }; nativePostId: string | null; socialAccountId: string | null } | null;
     postId: string | null;
     matchAnyPost: boolean;
     matchAnyWord: boolean;
@@ -150,6 +153,10 @@ async function sweepCampaign({
   tokenCache: Map<string, InstagramContext | null>;
 }): Promise<SweepStat> {
   const account = automation.socialAccount;
+  // If the campaign is later manually moved, restore its ordinary lookback.
+  const target = automation.scheduledTarget;
+  const start = target?.socialAccountId === account.id && target.nativePostId === automation.postId
+    ? target.post.createdAt : automation.createdAt;
   const ownerUsername = account.username.trim().toLowerCase();
   const isOwnAuthor = (author: InstagramComment["from"]) =>
     author?.id === account.platformUserId ||
@@ -207,7 +214,7 @@ async function sweepCampaign({
       comments = await getRecentMediaComments({
         context: accessToken,
         mediaId: mediaId,
-        sinceMs: Math.max(sinceMs, automation.createdAt.getTime()),
+        sinceMs: Math.max(sinceMs, start.getTime()),
       });
     } catch (error) {
       stat.errors.push(`Comments ${mediaId}: ${errMessage(error)}`);

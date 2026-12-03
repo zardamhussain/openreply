@@ -43,7 +43,7 @@ export async function GET(request: NextRequest) {
 
   try {
     const redirectUri = `${baseUrl}/api/instagram/callback`;
-    const { accessToken: shortLivedToken } = await exchangeCodeForToken(
+    const { accessToken: shortLivedToken, publishingGranted } = await exchangeCodeForToken(
       code,
       redirectUri
     );
@@ -88,6 +88,7 @@ export async function GET(request: NextRequest) {
       name: userInfo.name,
       accessToken: encryptedToken,
       tokenExpiresAt,
+      publishingGranted,
       webhookSubscribed,
     };
     const existing = await prisma.socialAccount.findUnique({ where: { platform_platformUserId: { platform: 'INSTAGRAM', platformUserId: instagramId } } });

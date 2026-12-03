@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/db/client';
+import { wakePublicationFromWebhook } from '@/lib/posts/webhook';
 import { decryptToken } from '@/lib/meta/oauth';
 import {
   normalizeZernioEvent,
@@ -64,6 +65,14 @@ export async function handleZernioWebhook(
     payload = JSON.parse(rawBody);
   } catch {
     return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 });
+  }
+
+  try {
+    if (await wakePublicationFromWebhook(payload, workspaceId, connection.id)) {
+      return NextResponse.json({ success: true });
+    }
+  } catch {
+    return NextResponse.json({ error: 'Publication reconciliation failed; retry delivery.' }, { status: 503 });
   }
 
   const parsed = eventEnvelopeSchema.safeParse(payload);

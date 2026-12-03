@@ -3,10 +3,7 @@ export class ApiError extends Error {
 }
 
 /** Bound streamed bodies too: Content-Length alone is client controlled. */
-export async function readJson(request: Request, maxBytes = 64 * 1024): Promise<unknown> {
-  if (!request.headers.get("content-type")?.includes("application/json")) {
-    throw new ApiError("application/json required", 415);
-  }
+export async function readBodyText(request: Request, maxBytes: number) {
   const reader = request.body?.getReader();
   if (!reader) throw new ApiError("Empty body");
   const chunks: Uint8Array[] = [];
@@ -23,7 +20,15 @@ export async function readJson(request: Request, maxBytes = 64 * 1024): Promise<
   const bytes = new Uint8Array(size);
   let offset = 0;
   for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
-  try { return JSON.parse(new TextDecoder().decode(bytes)); }
+  return new TextDecoder().decode(bytes);
+}
+
+export async function readJson(request: Request, maxBytes = 64 * 1024): Promise<unknown> {
+  if (!request.headers.get("content-type")?.includes("application/json")) {
+    throw new ApiError("application/json required", 415);
+  }
+  const body = await readBodyText(request, maxBytes);
+  try { return JSON.parse(body); }
   catch { throw new ApiError("Invalid JSON"); }
 }
 

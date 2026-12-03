@@ -23,6 +23,7 @@ export function getRedisConnection(): Redis {
 export type CommentSource = "WEBHOOK" | "POLLING";
 
 export interface ProcessCommentJob {
+  campaignId?: string;
   accountConnectionId?: string;
   instagramAccountId: string;
   commentId: string;
@@ -60,6 +61,7 @@ export interface ProcessPostbackJob {
 // private messaging, so the campaign answers with a published reply instead of
 // a DM — the same job shape, a different delivery.
 export interface ProcessThreadsReplyJob {
+  campaignId?: string;
   accountConnectionId?: string;
   /** The app-scoped Threads user id, which is the account's platformUserId. */
   threadsUserId: string;

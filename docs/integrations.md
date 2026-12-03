@@ -1,37 +1,22 @@
 # Read-only API and MCP
 
-Workspace owners and admins can create keys at **API & MCP** (`/integrations`).
-The UI offers 30, 60 or 90 days (default: 30). The API accepts whole days from
-1 to 90. Existing keys are never extended. Copy the token at creation; only its
-SHA-256 hash is stored. Revocation takes effect on subsequent authenticated requests.
-Use HTTPS and never put a token in a URL, source control, screenshots or prompts.
-Keys belong to the workspace, not their creator, and remain valid until expiry,
-revocation or workspace deletion. Review keys when team members leave.
+## MCP login
 
-Apply migrations and regenerate Prisma before starting the new web version:
+Add the public OpenReply endpoint `https://YOUR-DOMAIN/api/mcp` as a Streamable HTTP server and choose OAuth. The client discovers the authorization server, registers its callback, and opens a browser. Sign in with your existing OpenReply account, review the client and workspace, and approve campaign read access. Each connection belongs to that user and workspace. Members can disconnect their apps from **API & MCP → Your connected apps**.
+
+For the local Codex CLI, replace any previous bearer-token configuration for the same server name:
 
 ```sh
-npm run db:migrate
-npm run db:generate
+# Only if you already registered OpenReply with a service key
+codex mcp remove openreply
+
+codex mcp add openreply --url http://localhost:3000/api/mcp
+codex mcp login openreply
 ```
 
-The additive migration only creates `ServiceKey`; it does not change campaigns,
-authentication providers or worker behavior. `REDIS_URL` is required for service
-requests. Each key allows 120 requests per fixed 60-second window. Redis failures
-reject requests with 503 instead of disabling the limiter.
+Use the public HTTPS URL for a hosted client. Set `NEXTAUTH_URL` to the canonical OpenReply origin. Apply `npm run db:migrate` and regenerate the Prisma client with `npm run db:generate` before starting the new web build. Redis provides request rate limiting.
 
-## MCP clients
-
-Connect to `https://YOUR-DOMAIN/api/mcp` using Streamable HTTP and a custom header:
-
-```text
-Authorization: Bearer <service-key>
-```
-
-There is no OAuth server, dynamic client registration or token in the URL.
-In Claude, use **No authentication** plus this custom request header **only if
-your client offers request headers**. Clients requiring OAuth are not supported.
-Never switch to public access to work around a client limitation.
+The server supports public clients using dynamic registration, authorization code with S256 PKCE and a resource indicator for the MCP endpoint. Access tokens expire after one hour. Clients registered for refresh tokens can renew access automatically within the grant’s 30-day lifetime. Refresh tokens rotate on use. Disconnecting a grant or removing the workspace membership ends access.
 
 Tools (all read-only; scope `campaigns:read`):
 
@@ -48,7 +33,15 @@ activation, publish, account-token or messaging tools in this contribution.
 
 ## REST
 
-Use the same Bearer header:
+Workspace owners and admins can create keys at **API & MCP** (`/integrations`).
+The UI offers 30, 60 or 90 days (default: 30). The API accepts whole days from
+1 to 90. Existing keys are never extended. Copy the token at creation; only its
+SHA-256 hash is stored. Revocation takes effect on subsequent authenticated requests.
+Use HTTPS and never put a token in a URL, source control, screenshots or prompts.
+Keys belong to the workspace, not their creator, and remain valid until expiry,
+revocation or workspace deletion. Review keys when team members leave.
+
+Use the workspace service key as an Authorization Bearer header with these REST endpoints:
 
 ```text
 GET /api/v1/campaigns

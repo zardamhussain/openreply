@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
+  authenticateMcp: vi.fn(),
   keys: { findUnique: vi.fn(), update: vi.fn(), create: vi.fn(), findMany: vi.fn(), updateMany: vi.fn() },
   campaigns: { findFirst: vi.fn(), findMany: vi.fn() },
   context: vi.fn(), eval: vi.fn(),
@@ -8,6 +9,8 @@ const state = vi.hoisted(() => ({
 vi.mock("@/lib/db/client", () => ({ prisma: { serviceKey: state.keys, automation: state.campaigns } }));
 vi.mock("@/lib/workspace-access", () => ({ getCurrentWorkspaceContext: state.context, canManageWorkspace: (role: string) => ["OWNER", "ADMIN"].includes(role) }));
 vi.mock("ioredis", () => ({ default: class { status = "ready"; eval = state.eval; listenerCount() { return 1; } } }));
+
+vi.mock("@/lib/integrations/oauth-tokens", () => ({ authenticateMcpToken: state.authenticateMcp }));
 
 import { authenticateService, hashServiceToken, newServiceToken } from "../lib/integrations/auth";
 import { checkOrigin, readJson } from "../lib/integrations/http";
@@ -27,6 +30,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.stubEnv("REDIS_URL", "redis://localhost:6379");
   vi.stubEnv("NEXTAUTH_URL", "https://example.test");
+  state.authenticateMcp.mockResolvedValue(context);
   state.keys.findUnique.mockResolvedValue(key);
   state.keys.update.mockResolvedValue(key);
   state.keys.create.mockImplementation(async ({ data }) => ({ id: "new", name: data.name, scopes: data.scopes, expiresAt: data.expiresAt }));
@@ -112,6 +116,14 @@ describe("key management", () => {
 });
 
 describe("read-only MCP and REST", () => {
+  it("advertises OAuth discovery for an unauthenticated MCP client", async () => {
+    const { ApiError } = await import("../lib/integrations/http");
+    state.authenticateMcp.mockRejectedValueOnce(new ApiError("Sign in required", 401));
+    const response = await mcp(request({}, {authorization:""}));
+    expect(response.status).toBe(401);
+    expect(response.headers.get("www-authenticate")).toContain('resource_metadata="https://example.test/.well-known/oauth-protected-resource/api/mcp"');
+    expect(state.keys.findUnique).not.toHaveBeenCalled();
+  });
   it("advertises only scoped read-only tools", async () => {
     expect(listTools({ ...context, scopes: [] })).toEqual([]);
     expect(listTools(context).map(tool => tool.name)).toEqual(["list_campaigns", "get_campaign", "get_campaign_stats"]);

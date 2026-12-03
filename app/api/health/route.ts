@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db/client";
 import { getDMQueue, getRedisConnection } from "@/lib/queue/client";
+import { getPostQueue, SCHEDULER_HEARTBEAT } from "@/lib/posts/jobs";
 import { getWorkerHealth } from "@/lib/ops/worker-health";
 
 export const runtime = "nodejs";
@@ -51,7 +52,7 @@ async function checkRedis(): Promise<HealthCheck> {
 // active. The threshold only exists to ride out the moment between a job being
 // enqueued and the worker picking it up.
 const STUCK_QUEUE_MIN_WAITING = Number(
-  process.env.HEALTH_STUCK_QUEUE_WAITING ?? 25
+  process.env.HEALTH_STUCK_QUEUE_WAITING ?? 25,
 );
 
 async function checkQueue(): Promise<HealthCheck & { counts?: unknown }> {
@@ -60,7 +61,7 @@ async function checkQueue(): Promise<HealthCheck & { counts?: unknown }> {
       "waiting",
       "active",
       "delayed",
-      "failed"
+      "failed",
     );
     const waiting = counts.waiting ?? 0;
     const active = counts.active ?? 0;
@@ -80,11 +81,31 @@ async function checkQueue(): Promise<HealthCheck & { counts?: unknown }> {
   }
 }
 
+async function checkScheduler(): Promise<HealthCheck & { counts?: unknown }> {
+  try {
+    const [heartbeat, counts, consumers] = await Promise.all([
+      getRedisConnection().get(SCHEDULER_HEARTBEAT),
+      getPostQueue().getJobCounts("waiting", "active", "delayed"),
+      getPostQueue().getWorkersCount(),
+    ]);
+    if (!heartbeat || !consumers)
+      return {
+        status: "error",
+        detail: "Publishing worker or reconciliation heartbeat unavailable",
+        counts,
+      };
+    return { status: "ok", detail: heartbeat, counts };
+  } catch {
+    return { status: "error", detail: "Publishing queue unavailable" };
+  }
+}
+
 export async function GET() {
-  const [database, redis, queue, worker] = await Promise.all([
+  const [database, redis, queue, scheduler, worker] = await Promise.all([
     checkDatabase(),
     checkRedis(),
     checkQueue(),
+    checkScheduler(),
     getWorkerHealth().catch((error) => ({
       healthy: false,
       heartbeat: null,
@@ -97,6 +118,7 @@ export async function GET() {
     database.status === "ok" &&
     redis.status === "ok" &&
     queue.status === "ok" &&
+    scheduler.status === "ok" &&
     worker.healthy;
 
   return NextResponse.json(
@@ -107,8 +129,9 @@ export async function GET() {
         redis,
         queue,
         worker,
+        scheduler,
       },
     },
-    { status: healthy ? 200 : 503 }
+    { status: healthy ? 200 : 503 },
   );
 }

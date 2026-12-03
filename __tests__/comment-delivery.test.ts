@@ -102,7 +102,7 @@ describe.skipIf(!databaseUrl)("durable comment delivery on Postgres", () => {
         },
       },
     });
-    expect(row).toMatchObject({ attempts: 1, dmDeliveryUnconfirmed: true });
+    expect(row).toMatchObject({ attempts: 1, deliveryUnconfirmed: true });
     await seed("another-comment");
     expect(
       await claimCommentDelivery("automation", "another-comment", "dm"),

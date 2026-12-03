@@ -4,6 +4,12 @@ import {
   TokenExpiredError,
 } from "@/lib/meta/client";
 
+import { retryAfterMs } from "@/lib/posts/retry-after";
+
+export class ZernioRateLimitError extends RateLimitError {
+  constructor(message:string, public retryAfterMs?:number) { super(message); }
+}
+
 export class ZernioApiError extends MetaApiError {
   constructor(status: number) {
     super(
@@ -57,7 +63,7 @@ export async function zernioRequest<T>({
   // safe to persist in job errors or return to the browser.
   if (!response.ok) {
     const message = `Zernio request failed (HTTP ${response.status})`;
-    if (response.status === 429) throw new RateLimitError(message);
+    if (response.status === 429) throw new ZernioRateLimitError(message,retryAfterMs(response.headers.get("retry-after")));
     if (response.status === 401) throw new TokenExpiredError(message);
     throw new ZernioApiError(response.status);
   }

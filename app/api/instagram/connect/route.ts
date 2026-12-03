@@ -3,7 +3,7 @@ import { canManageWorkspace, getCurrentWorkspaceContext } from "@/lib/workspace-
 import { getBaseUrl, getMissingInstagramOAuthEnv } from "@/lib/env";
 import { createOAuthState, getAuthorizationUrl } from "@/lib/meta/oauth";
 
-export async function GET() {
+export async function GET(request?: Request) {
   const context = await getCurrentWorkspaceContext();
   if (!context) {
     return NextResponse.redirect(`${getBaseUrl()}/login`);
@@ -27,5 +27,5 @@ export async function GET() {
   const redirectUri = `${getBaseUrl()}/api/instagram/callback`;
   const state = createOAuthState(context.workspaceId);
 
-  return NextResponse.redirect(getAuthorizationUrl(redirectUri, state));
+  return NextResponse.redirect(getAuthorizationUrl(redirectUri, state, Boolean(request && new URL(request.url).searchParams.get("publishing") === "1")));
 }
