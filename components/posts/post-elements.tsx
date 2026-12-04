@@ -1,4 +1,4 @@
-import { publicMediaUrl } from "@/lib/scheduler/media";
+import { publicMediaUrl, videoThumbnailUrl } from "@/lib/scheduler/media";
 import Link from "next/link";
 export const field =
   "rounded border border-border bg-surface px-3 py-2 text-sm";
@@ -13,7 +13,7 @@ export function label(value: string) {
 export function MediaPreview({
   asset,
 }: {
-  asset: { url: string; mimeType: string };
+  asset: { url: string; mimeType: string; thumbnailUrl?: string | null };
 }) {
   let src: string;
   try {
@@ -25,8 +25,12 @@ export function MediaPreview({
       </p>
     );
   }
+  let poster: string | undefined;
+  if (asset.thumbnailUrl) {
+    try { poster = videoThumbnailUrl(asset.thumbnailUrl); } catch { /* Partial URL while editing. */ }
+  }
   return asset.mimeType.startsWith("video/") ? (
-    <video controls preload="metadata" className="max-h-52 rounded" src={src} />
+    <video poster={poster} controls preload="metadata" className="max-h-52 rounded" src={src} />
   ) : (
     <img
       alt="Post media"

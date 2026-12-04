@@ -7,6 +7,7 @@ import { validatePendingCampaign } from "@/lib/campaigns/config";
 import {
   publicMediaUrl,
   mediaTypeFromUrl,
+  videoThumbnailUrl,
   validatePublicationContent,
 } from "@/lib/scheduler/media";
 import { PostError } from "./http";
@@ -19,6 +20,7 @@ const mediaSchema = z.object({
     try { return publicMediaUrl(raw); }
     catch { ctx.addIssue({code:"custom",message:"Enter a public HTTPS image or video URL."}); return z.NEVER; }
   }),
+  thumbnailUrl: z.string().max(8192).nullish(),
   mimeType: z.enum(["image/jpeg","image/png","video/mp4"]).optional(),
 }).transform((asset, ctx) => {
   const mimeType = asset.mimeType ?? mediaTypeFromUrl(asset.url);
@@ -26,7 +28,13 @@ const mediaSchema = z.object({
     ctx.addIssue({code:"custom",message:"Supply mimeType for a URL without a recognized file extension."});
     return z.NEVER;
   }
-  return {url:asset.url,mimeType};
+  if (mimeType !== "video/mp4") return { url: asset.url, mimeType };
+  try {
+    return { url: asset.url, mimeType, thumbnailUrl: videoThumbnailUrl(asset.thumbnailUrl) };
+  } catch {
+    ctx.addIssue({ code: "custom", path: ["thumbnailUrl"], message: "Enter a public HTTPS thumbnail image URL for each video." });
+    return z.NEVER;
+  }
 });
 const bodySchema = z.object({
   idempotencyKey: z.string().uuid(),
@@ -326,6 +334,7 @@ export async function actOnPost(
                 ({
                   url,
                   mimeType,
+                  thumbnailUrl,
                   sizeBytes,
                   width,
                   height,
@@ -334,6 +343,7 @@ export async function actOnPost(
                 }) => ({
                   url,
                   mimeType,
+                  thumbnailUrl,
                   sizeBytes,
                   width,
                   height,

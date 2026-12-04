@@ -12,6 +12,7 @@
  * follow / email / follow-up steps arrive in later turns.
  */
 
+import { DEFAULT_THANK_YOU } from "@/lib/campaigns/config";
 import { useI18n } from "@/lib/i18n/provider";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -414,6 +415,8 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
           ? t("Add the reply with the link.")
           : t("Add the DM with the link.")
       );
+    if (!isThreads && followUpEnabled && !followUpMessage.trim())
+      return setError(t("Add a follow-up message."));
     if (openingDmEnabled && (!openingDmMessage.trim() || !openingDmButtonLabel.trim()))
       return setError(t("Your opening DM needs a message and a button label."));
 
@@ -991,7 +994,10 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
               </span>
               <Toggle
                 on={followUpEnabled}
-                onToggle={() => setFollowUpEnabled(!followUpEnabled)}
+                onToggle={() => {
+                  if (!followUpEnabled && !followUpMessage.trim()) setFollowUpMessage(t(DEFAULT_THANK_YOU));
+                  setFollowUpEnabled(!followUpEnabled);
+                }}
               />
             </div>
             {followUpEnabled && (
@@ -999,7 +1005,7 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
                 <textarea
                   value={followUpMessage}
                   onChange={(e) => setFollowUpMessage(e.target.value)}
-                  placeholder={t("Btw just wanted to say thanks for following me, I appreciate the support 🙌")}
+                  aria-label={t("a follow-up thank-you message")}
                   rows={3}
                   className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground placeholder:text-zinc-500 focus:border-accent/40 focus:outline-none resize-none"
                   maxLength={1000}
@@ -1009,11 +1015,11 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
                   <input
                     type="number"
                     min={0}
-                    max={1440}
+                    max={1439}
                     value={followUpDelayMinutes}
                     onChange={(e) =>
                       setFollowUpDelayMinutes(
-                        Math.max(0, Math.min(1440, Math.floor(Number(e.target.value) || 0)))
+                        Math.max(0, Math.min(1439, Math.floor(Number(e.target.value) || 0)))
                       )
                     }
                     className="w-20 rounded-lg border border-border bg-surface px-2 py-1 text-sm text-foreground focus:border-accent/40 focus:outline-none"
@@ -1026,7 +1032,7 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
                   {followUpDelayMinutes > 0
                     ? t("Sent {minutes} min after they tap through.", { minutes: followUpDelayMinutes })
                     : t("Sent right after they tap through.")}
-                  {" {username}"} {t("personalizes it. Max 24 hours, to stay inside Instagram's messaging window.")}
+                  {" {username}"} {t("personalizes it. Max 23 hours 59 minutes, to stay inside Instagram's messaging window.")}
                 </p>
               </div>
             )}

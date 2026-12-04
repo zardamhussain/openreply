@@ -15,6 +15,8 @@ Choose **Save draft**, **Publish now** or **Schedule post**. The composer defaul
 
 OpenReply stores the supplied URL and passes it directly to the publishing provider. The composer detects JPEG, PNG and MP4 from the filename. For other links it checks the host’s Content-Type and prompts for a format only if detection is inconclusive. API callers can omit mimeType for recognized filenames. The file must meet the selected provider’s format and size requirements.
 
+For each MP4 in a new or edited post, enter a public HTTPS thumbnail image URL. API clients send it as `media[].thumbnailUrl`. The scheduler uses the image as the video poster and submits it as the cover for single-video Instagram Reels. For Threads and carousel items it is a scheduler preview. Previously scheduled videos can still publish with their original provider defaults. [Meta Reel container parameters](https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-user/media) · [Zernio Reel covers](https://docs.zernio.com/platforms/instagram)
+
 ## Execution and recovery
 
 PostgreSQL holds the logical post, its ordered media and the independent status and versioned campaign configuration of every target. A worker sweep runs at startup and every 15 seconds. It registers delayed direct-provider jobs within a rolling hour and submits future Zernio schedules immediately. Redis can be rebuilt from these records. Jobs lock the parent and target, check the revision, and claim a lease before proceeding. Multiple workers may consume the same queue.

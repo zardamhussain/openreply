@@ -574,6 +574,7 @@ model ScheduledPostMedia {
   postId          String
   post            ScheduledPost @relation(fields: [postId], references: [id], onDelete: Cascade)
   url             String        @map("storageKey")
+  thumbnailUrl    String?
   mimeType        String
   sizeBytes       Int?
   width           Int?

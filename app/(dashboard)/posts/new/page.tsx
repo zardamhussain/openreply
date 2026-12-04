@@ -38,7 +38,7 @@ export default async function NewPost({
           caption: post.caption,
           timezone: post.timezone,
           scheduledAt: post.scheduledAt?.toISOString(),
-          media: post.media.map(({ url, mimeType }) => ({ url, mimeType })),
+          media: post.media.map(({ url, mimeType, thumbnailUrl }) => ({ url, mimeType, thumbnailUrl })),
           targets: post.targets.flatMap((t) =>
             t.socialAccountId
               ? [

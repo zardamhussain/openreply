@@ -59,13 +59,13 @@ describe('Zernio event boundary', () => {
     expect(result).toBeNull();
   });
   it('maps postbacks without also triggering a keyword DM', () => {
-    const result = normalizeZernioEvent({ account, payload: { ...envelope, event: 'message.received', message: { platformMessageId: 'native-mid', direction: 'incoming', text: 'LINK', sender: { id: 'person1' } }, metadata: { postbackPayload: 'reveal:campaign1', postbackTitle: 'Open' } } });
-    expect(parsePostbackEvents(result!)).toEqual([{ instagramAccountId: 'ig1', userId: 'person1', payload: 'reveal:campaign1', mid: 'native-mid' }]);
+    const result = normalizeZernioEvent({ account, payload: { ...envelope, event: 'message.received', message: { conversationId: 'opaque-thread', platformMessageId: 'native-mid', direction: 'incoming', text: 'LINK', sender: { id: 'person1' } }, metadata: { postbackPayload: 'reveal:campaign1', postbackTitle: 'Open' } } });
+    expect(parsePostbackEvents(result!)).toEqual([{ instagramAccountId: 'ig1', conversationId: 'opaque-thread', userId: 'person1', payload: 'reveal:campaign1', mid: 'native-mid' }]);
     expect(parseMessageEvents(result!)).toEqual([]);
   });
   it('maps inbound story text and read receipts to their existing handlers', () => {
-    const result = normalizeZernioEvent({ account, payload: { ...envelope, event: 'message.received', message: { platformMessageId: 'mid', direction: 'incoming', text: 'LINK', sender: { id: 'person1' } } } });
-    expect(parseMessageEvents(result!)[0]).toEqual({ instagramAccountId: 'ig1', messageId: 'mid', messageText: 'LINK', senderId: 'person1' });
+    const result = normalizeZernioEvent({ account, payload: { ...envelope, event: 'message.received', account: { accountId: 'za1', platform: 'instagram' }, metadata: null, message: { conversationId: 'opaque-thread', platformMessageId: 'mid', direction: 'incoming', text: 'LINK', sender: { id: 'person1' } } } });
+    expect(parseMessageEvents(result!)[0]).toEqual({ instagramAccountId: 'ig1', conversationId: 'opaque-thread', messageId: 'mid', messageText: 'LINK', senderId: 'person1' });
     const read = normalizeZernioEvent({ account, payload: { ...envelope, event: 'message.read', conversation: { participantId: 'person1' }, statusAt: '2026-09-08T00:00:00Z' } });
     expect(parseReadEvents(read!)[0]).toEqual({ instagramAccountId: 'ig1', userId: 'person1', watermark: 1788825600000 });
   });

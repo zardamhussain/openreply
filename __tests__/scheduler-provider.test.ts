@@ -5,10 +5,10 @@ vi.mock("@/lib/zernio/client", async (imp) => ({
   zernioRequest: remote,
 }));
 vi.mock("@/lib/zernio/context", () => ({
-  createZernioContext: async () => ({
+  createZernioContext: async ({ platform }: { platform: string }) => ({
     apiKey: "key",
     accountId: "acct",
-    platform: "threads",
+    platform,
   }),
 }));
 vi.mock("@/lib/meta/oauth", () => ({ decryptToken: () => "token" }));
@@ -241,4 +241,19 @@ it("rejects legacy media keys before calling either provider", async () => {
   }
   expect(remote).not.toHaveBeenCalled();
   expect(request).not.toHaveBeenCalled();
+});
+
+it("sends Reel covers to Meta and Zernio and keeps Threads covers in the scheduler", async () => {
+  const video = { url: "https://cdn.example.com/video.mp4", mimeType: "video/mp4", thumbnailUrl: "https://cdn.example.com/cover.jpg" };
+  for (const platform of ["INSTAGRAM", "THREADS"] as const) {
+    const post = { ...input, platform, media: [video] };
+    replies({}, {id: "container"});
+    await preparePublication(post);
+    const body = request.mock.calls.at(-1)![1].body;
+    expect(body.get("cover_url")).toBe(platform === "INSTAGRAM" ? video.thumbnailUrl : null);
+    remote.mockResolvedValueOnce({ postId: "published" });
+    await publishPrepared({ ...post, account: { ...post.account, provider: "ZERNIO" } }, "container");
+    expect(remote.mock.calls.at(-1)![0].body.mediaItems[0].instagramThumbnail)
+      .toBe(platform === "INSTAGRAM" ? video.thumbnailUrl : undefined);
+  }
 });

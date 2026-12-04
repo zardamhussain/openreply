@@ -633,13 +633,16 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
       }
     }
 
-    // With an opening DM, the private reply is a button message; tapping it
-    // fires a postback that delivers the reveal (see processPostback). Without
-    // one, we send the reveal text directly as today.
-    const useOpeningDm =
+    const hasCustomOpening =
       automation.openingDmEnabled &&
       Boolean(automation.openingDmMessage) &&
       Boolean(automation.openingDmButtonLabel);
+
+    // A comment permits a single private reply. A postback opens the
+    // conversation so we can send the reveal and the configured thank-you.
+    const needsFollowUpTap = Boolean(
+      automation.followUpEnabled && automation.followUpMessage?.trim(),
+    );
 
     // Follow-gating: the link is revealed only after a follow. When an opening
     // DM is enabled it comes FIRST, and its button routes into the follow check
@@ -647,7 +650,7 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
     // status at comment time: confirmed followers get the link now, everyone
     // else gets the "follow me first" prompt (re-verified on tap).
     let sendFollowPrompt = false;
-    if (automation.requireFollow && !useOpeningDm) {
+    if (automation.requireFollow && !hasCustomOpening) {
       const alreadyFollows = await getUserFollowStatus({
         context: accessToken,
         recipientId: commenterId,
@@ -673,9 +676,11 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
     }
     let delivered = false;
     try {
-      if (useOpeningDm) {
+      if (hasCustomOpening || (needsFollowUpTap && !sendFollowPrompt)) {
         const openingText = renderMessageWithTracking({
-          message: automation.openingDmMessage as string,
+          message: hasCustomOpening
+            ? automation.openingDmMessage!
+            : "Tap below to get your message.",
           commenterName,
           trackedLinks: [],
         });
@@ -684,7 +689,7 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
           instagramAccountId: automation.socialAccount.platformUserId,
           commentId: commentId,
           text: openingText,
-          buttonTitle: automation.openingDmButtonLabel as string,
+          buttonTitle: hasCustomOpening ? automation.openingDmButtonLabel! : "Send it to me",
           // The ":open" marker tells a tap here apart from the follow prompt's
           // own "I'm following" button, which sends the same prefix.
           payload: `${automation.requireFollow ? "followcheck" : "reveal"}:${automation.id}:open`,
@@ -952,6 +957,7 @@ async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
     accessToken = await createInstagramContext(
       automation.socialAccount,
       `${job.id}:${automation.id}`,
+      job.data.conversationId,
     );
   } catch {
     return;
@@ -1146,6 +1152,7 @@ async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
         {
           instagramAccountId: automation.socialAccount.platformUserId,
           accountConnectionId: automation.socialAccountId,
+          conversationId: job.data.conversationId,
           userId,
           automationId: automation.id,
           commenterName,
@@ -1229,8 +1236,7 @@ async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
 
 /**
  * Send the scheduled appreciation follow-up. Runs after its delay elapses.
- * Best-effort: if the message can't be delivered (e.g. the 24-hour messaging
- * window closed because the delay was long), it is logged, not retried forever.
+ * The durable claim prevents repeat sends after queue eviction or a stalled job.
  */
 async function processFollowUp(job: Job<ProcessFollowUpJob>): Promise<void> {
   const { instagramAccountId, userId, automationId, commenterName } = job.data;
@@ -1250,32 +1256,21 @@ async function processFollowUp(job: Job<ProcessFollowUpJob>): Promise<void> {
     return;
   }
 
-  let accessToken: InstagramContext;
-  try {
-    accessToken = await createInstagramContext(
-      automation.socialAccount,
-      `${job.id}:${automation.id}`
-    );
-  } catch {
-    return;
-  }
-
-  try {
-    await sendDirectMessage({
+  const operationId = `followup:${automation.id}:${userId}`;
+  const accessToken = await createInstagramContext(automation.socialAccount, operationId, job.data.conversationId);
+  const message = renderMessageWithoutLink({
+    message: automation.followUpMessage,
+    commenterName: commenterName ?? null,
+  });
+  await sendPostbackOnce({
+    operationId,
+    send: () => sendDirectMessage({
       context: accessToken,
-      instagramAccountId: automation.socialAccount.platformUserId,
-      userId: userId,
-      message: renderMessageWithoutLink({
-        message: automation.followUpMessage,
-        commenterName: commenterName ?? null,
-      }),
-    });
-  } catch (error) {
-    console.log(
-      "[DM Worker] Failed to send follow-up message:",
-      formatError(error)
-    );
-  }
+      instagramAccountId,
+      userId,
+      message,
+    }),
+  });
 }
 
 /**
@@ -1374,7 +1369,8 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
     try {
       accessToken = await createInstagramContext(
         automation.socialAccount,
-        `${job.id}:${automation.id}`
+        `${job.id}:${automation.id}`,
+        job.data.conversationId,
       );
     } catch {
       await prisma.deliveryLog.upsert({
@@ -1480,6 +1476,7 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
             {
               instagramAccountId: automation.socialAccount.platformUserId,
               accountConnectionId: automation.socialAccountId,
+              conversationId: job.data.conversationId,
               userId: senderId,
               automationId: automation.id,
               commenterName,

@@ -520,9 +520,9 @@ export default function CampaignPreview(props: CampaignPreviewProps) {
           <DmScreen
             username={props.username}
             avatarUrl={props.avatarUrl}
-            openingDmEnabled={props.openingDmEnabled}
-            openingDmMessage={props.openingDmMessage}
-            openingDmButtonLabel={props.openingDmButtonLabel}
+            openingDmEnabled={props.openingDmEnabled || (props.followUpEnabled && !props.requireFollow)}
+            openingDmMessage={props.openingDmEnabled ? props.openingDmMessage : "Tap below to get your message."}
+            openingDmButtonLabel={props.openingDmEnabled ? props.openingDmButtonLabel : "Send it to me"}
             revealMessage={props.revealMessage}
             hasLink={props.hasLink}
             linkButtonLabel={props.linkButtonLabel}

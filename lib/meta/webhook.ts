@@ -72,6 +72,7 @@ interface WebhookEntry {
     };
   }>;
   messaging?: Array<{
+    conversationId?: string;
     sender?: { id?: string };
     recipient?: { id?: string };
     postback?: { mid?: string; title?: string; payload?: string };
@@ -88,6 +89,7 @@ interface WebhookEntry {
 }
 
 export interface WebhookMessageEvent {
+  conversationId?: string;
   instagramAccountId: string;
   messageId: string;
   messageText: string;
@@ -95,6 +97,7 @@ export interface WebhookMessageEvent {
 }
 
 export interface WebhookPostbackEvent {
+  conversationId?: string;
   instagramAccountId: string;
   userId: string;
   payload: string;
@@ -102,6 +105,7 @@ export interface WebhookPostbackEvent {
 }
 
 export interface WebhookReadEvent {
+  conversationId?: string;
   instagramAccountId: string;
   userId: string;
   watermark?: number;
@@ -183,6 +187,7 @@ export function parsePostbackEvents(
       if (userId === accountId) continue;
 
       events.push({
+        conversationId: messaging.conversationId,
         instagramAccountId: accountId,
         userId,
         payload: postbackPayload,
@@ -229,6 +234,7 @@ export function parseMessageEvents(
       if (senderId === accountId) continue;
 
       events.push({
+        conversationId: messaging.conversationId,
         instagramAccountId: accountId,
         messageId,
         messageText: text,
@@ -261,6 +267,7 @@ export function parseReadEvents(payload: WebhookPayload): WebhookReadEvent[] {
       if (userId === accountId) continue;
 
       events.push({
+        conversationId: messaging.conversationId,
         instagramAccountId: accountId,
         userId,
         watermark: messaging.read.watermark,

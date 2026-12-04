@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { type CampaignPlatform, type PendingCampaignInput } from "@/lib/campaigns/config";
+import { DEFAULT_THANK_YOU, type CampaignPlatform, type PendingCampaignInput } from "@/lib/campaigns/config";
 
 type Props = {
   platform: CampaignPlatform;
@@ -96,9 +96,11 @@ export function CommentAutomation({ platform, value, onChange }: Props) {
         {value.openingDmEnabled && <>{textField("openingDmMessage", "Opening DM message", true)}{textField("openingDmButtonLabel", "Opening button label")}</>}
         {toggle("requireFollow", "Ask the commenter to follow")}
         {value.requireFollow && <>{textField("followPromptMessage", "Follow prompt", true)}{textField("followPromptButtonLabel", "Follow confirmation button")}</>}
-        {toggle("followUpEnabled", "Send a follow-up")}
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={Boolean(value.followUpEnabled)}
+          onChange={event => update({ followUpEnabled: event.target.checked, followUpMessage: value.followUpMessage?.trim() || DEFAULT_THANK_YOU })}/>Send a follow-up</label>
         {value.followUpEnabled && <>{textField("followUpMessage", "Follow-up message", true)}
-          <label className="block text-sm">Minutes before follow-up<input type="number" min={0} max={1440} className={inputClass}
+          <p className="text-xs text-muted">For comment triggers, the delay starts after the recipient taps the DM button and receives your main message.</p>
+          <label className="block text-sm">Minutes before follow-up<input type="number" min={0} max={1439} className={inputClass}
             value={value.followUpDelayMinutes ?? 0} onChange={event => update({ followUpDelayMinutes: Number(event.target.value) })}/></label>
         </>}
         {toggle("dmTriggerEnabled", "Also respond to matching incoming DMs")}

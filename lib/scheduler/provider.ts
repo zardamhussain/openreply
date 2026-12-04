@@ -11,7 +11,7 @@ import { publicMediaUrl, type PublicationPlatform } from "./media";
 type Connection = { account: ProviderAccount; platform: PublicationPlatform };
 export type PublicationInput = Connection & {
   caption: string;
-  media: { url: string; mimeType: string }[];
+  media: { url: string; mimeType: string; thumbnailUrl?: string | null }[];
   operationId: string;
   scheduledAt?: Date | null;
 };
@@ -149,6 +149,7 @@ function mediaParams(
   if (input.platform === "THREADS")
     params.media_type = video ? "VIDEO" : "IMAGE";
   else if (video) params.media_type = child ? "VIDEO" : "REELS";
+  if (params.media_type === "REELS" && asset.thumbnailUrl) params.cover_url = publicMediaUrl(asset.thumbnailUrl);
   if (child) params.is_carousel_item = "true";
   return params;
 }
@@ -258,6 +259,9 @@ export async function publishPrepared(
     const mediaItems = input.media.map((m, index) => ({
       type: m.mimeType === "video/mp4" ? "video" : "image",
       url: urls[index],
+      ...(input.platform === "INSTAGRAM" && input.media.length === 1 &&
+        m.mimeType === "video/mp4" && m.thumbnailUrl
+        ? { instagramThumbnail: publicMediaUrl(m.thumbnailUrl) } : {}),
     }));
     const response = await zernioRequest<{
       post?: RemotePost;

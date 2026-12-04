@@ -1,5 +1,5 @@
 import { it, expect } from "vitest";
-import { mediaTypeFromUrl, publicMediaUrl, validatePublicationContent } from "@/lib/scheduler/media";
+import { mediaTypeFromUrl, publicMediaUrl, videoThumbnailUrl, validatePublicationContent } from "@/lib/scheduler/media";
 
 it("preserves query parameters for public HTTPS assets", () => {
   const url = "https://cdn.example.com/photo.jpg?token=signed%2Furl";
@@ -29,4 +29,12 @@ it.each([
   ["asset?name=photo.jpg", undefined],
 ])("detects media format from the filename in %s", (path, expected) => {
   expect(mediaTypeFromUrl("https://cdn.example.com/" + path)).toBe(expected);
+});
+
+it("requires a public image link for video covers and preserves signed URLs", () => {
+  for (const value of [undefined, "", "http://cdn.example.com/image.jpg", "https://localhost/cover", "https://cdn.example.com/movie.mp4"]) {
+    expect(() => videoThumbnailUrl(value)).toThrow("thumbnail image");
+  }
+  const signed = "https://cdn.example.com/cover?token=signed%2Fimage";
+  expect(videoThumbnailUrl(signed)).toBe(signed);
 });

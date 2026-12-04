@@ -76,6 +76,7 @@ export async function processInstagramWebhook({ payload: incoming, provider, wor
         POSTBACK_JOB_NAME,
         {
           instagramAccountId: event.instagramAccountId,
+          conversationId: event.conversationId,
           accountConnectionId: accountMap.get(event.instagramAccountId)?.id,
           userId: event.userId,
           payload: event.payload,
@@ -104,6 +105,7 @@ export async function processInstagramWebhook({ payload: incoming, provider, wor
         MESSAGE_JOB_NAME,
         {
           instagramAccountId: event.instagramAccountId,
+          conversationId: event.conversationId,
           accountConnectionId: accountMap.get(event.instagramAccountId)?.id,
           messageId: event.messageId,
           messageText: event.messageText,
@@ -167,7 +169,8 @@ export async function processInstagramWebhook({ payload: incoming, provider, wor
           POSTBACK_JOB_NAME,
           {
             instagramAccountId: event.instagramAccountId,
-          accountConnectionId: accountMap.get(event.instagramAccountId)?.id,
+            conversationId: event.conversationId,
+            accountConnectionId: accountMap.get(event.instagramAccountId)?.id,
             userId: event.userId,
             payload: `reveal:${automation.id}`,
             fallback: true,

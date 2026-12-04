@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useSyncExternalStore } from "react";
-import { publicMediaUrl, mediaTypeFromUrl } from "@/lib/scheduler/media";
+import { publicMediaUrl, mediaTypeFromUrl, videoThumbnailUrl } from "@/lib/scheduler/media";
 import AccountAvatar from "./account-avatar";
 import { scheduledInstants } from "@/lib/posts/time";
 import { CommentAutomation } from "./comment-automation";
@@ -22,6 +22,7 @@ type Account = {
 type Asset = {
   url: string;
   mimeType: string;
+  thumbnailUrl?: string | null;
 };
 type Target = {
   socialAccountId: string;
@@ -151,6 +152,9 @@ export default function PostComposer({
     setError("");
     key.current ||= crypto.randomUUID();
     try {
+      for (const asset of media) {
+        if (asset.mimeType === "video/mp4") videoThumbnailUrl(asset.thumbnailUrl);
+      }
       const res = await fetch(
         existing ? "/api/posts/" + existing.id : "/api/posts",
         {
@@ -283,6 +287,24 @@ export default function PostComposer({
           {media.map((a, i) => (
             <div key={a.url + i} className="max-w-48 space-y-2">
               <MediaPreview asset={a} />
+              {a.mimeType === "video/mp4" && (
+                <label className="block text-sm">
+                  Video thumbnail URL (required)
+                  <input
+                    type="url"
+                    required
+                    placeholder="https://example.com/cover.jpg"
+                    className={field + " mt-1 block w-full"}
+                    value={a.thumbnailUrl ?? ""}
+                    onChange={(e) => {
+                      const thumbnailUrl = e.currentTarget.value;
+                      setMedia((items) => items.map((item, j) =>
+                        j === i ? { ...item, thumbnailUrl } : item
+                      ));
+                    }}
+                  />
+                </label>
+              )}
               <div className="flex gap-2">
                 <button
                   className={button}

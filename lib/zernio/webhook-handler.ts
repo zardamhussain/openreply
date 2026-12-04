@@ -5,6 +5,7 @@ import { wakePublicationFromWebhook } from '@/lib/posts/webhook';
 import { decryptToken } from '@/lib/meta/oauth';
 import {
   normalizeZernioEvent,
+  zernioInboxAccountSchema,
   normalizeZernioThreadsEvent,
   verifyZernioSignature,
 } from '@/lib/zernio/normalize-event';
@@ -12,10 +13,7 @@ import { processInstagramWebhook } from '@/lib/queue/process-webhook';
 import { enqueueThreadsReplyEvents } from '@/lib/threads/process-webhook';
 
 const eventEnvelopeSchema = z.object({
-  account: z.object({
-    id: z.string().min(1),
-    platform: z.enum(['instagram', 'threads']),
-  }),
+  account: zernioInboxAccountSchema,
 });
 
 /**

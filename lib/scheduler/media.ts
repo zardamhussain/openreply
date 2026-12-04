@@ -22,6 +22,16 @@ export function mediaTypeFromUrl(url: string) {
   if (path.endsWith(".mp4")) return "video/mp4";
 }
 
+export function videoThumbnailUrl(raw?: string | null): string {
+  try {
+    const url = publicMediaUrl(raw ?? "");
+    if (mediaTypeFromUrl(url) !== "video/mp4") return url;
+  } catch {
+    // All invalid covers get the same field-specific error.
+  }
+  throw new Error("Enter a public HTTPS thumbnail image URL for each video.");
+}
+
 export function validatePublicationContent(
   platform: PublicationPlatform,
   caption: string,

@@ -9,6 +9,7 @@ export type InstagramContext =
       accountId: string;
       instagramId: string;
       operationId?: string;
+      conversationId?: string;
     };
 
 export type ProviderAccount = {
@@ -30,7 +31,8 @@ export function hasInstagramCredentials(
 
 export async function createInstagramContext(
   account: ProviderAccount,
-  operationId?: string
+  operationId?: string,
+  conversationId?: string,
 ): Promise<InstagramContext> {
   if (account.provider !== "ZERNIO")
     return { provider: "META", accessToken: decryptToken(account.accessToken) };
@@ -45,6 +47,7 @@ export async function createInstagramContext(
     apiKey,
     accountId,
     instagramId: account.platformUserId,
+    ...(conversationId ? { conversationId } : {}),
     ...(operationId ? { operationId } : {}),
   };
 }

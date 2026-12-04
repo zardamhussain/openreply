@@ -1796,3 +1796,82 @@ it("retains the public reply claim if sending succeeded but its log write failed
   expect(sendCommentReply).toHaveBeenCalledTimes(1);
   expect(mockSendPrivateReply).toHaveBeenCalledTimes(1);
 });
+
+describe("campaign appreciation follow-up", () => {
+  const campaign = {
+    ...mockAutomation,
+    followUpEnabled: true,
+    followUpMessage: "Thanks {username}!",
+    followUpDelayMinutes: 5,
+  };
+  const data = {
+    instagramAccountId: "ig_456",
+    conversationId: "opaque-thread",
+    accountConnectionId: campaign.socialAccountId,
+    userId: "commenter_999",
+    automationId: campaign.id,
+    commenterName: "commenter_user",
+  };
+
+  it("opens the conversation from a comment before sending the reveal and delayed thanks", async () => {
+    mockPrisma.automation.findMany.mockResolvedValue([campaign]);
+    mockPrisma.automation.findFirst.mockResolvedValue(campaign);
+    const process = getProcessor();
+    await process(createMockJob());
+    expect(mockSendPrivateReplyWithButton).toHaveBeenCalledWith(
+      "decrypted_token", "ig_456", "comment_555", "Tap below to get your message.",
+      "Send it to me", "reveal:auto_789:open",
+    );
+    expect(mockQueueAdd).not.toHaveBeenCalled();
+    await process(createMockPostbackJob({ ...data, payload: "reveal:auto_789:open" }));
+    expect(mockQueueAdd).toHaveBeenCalledWith("process-followup", data, {
+      delay: 300_000, jobId: "followup_auto_789_commenter_999",
+    });
+    await process({ ...createMockJob(data), name: "process-followup" });
+    expect(mockSendDirectMessage).toHaveBeenLastCalledWith(
+      "decrypted_token", "ig_456", "commenter_999", "Thanks commenter_user!",
+    );
+  });
+
+  it("addresses Zernio follow-ups to the conversation while retaining the recipient identity", async () => {
+    mockPrisma.zernioConnection.findUnique.mockResolvedValue({
+      apiKey: "encrypted_key", workspaceId: campaign.workspaceId,
+    });
+    mockPrisma.automation.findFirst.mockResolvedValue({
+      ...campaign,
+      socialAccount: {
+        ...campaign.socialAccount, provider: "ZERNIO", workspaceId: campaign.workspaceId,
+        zernioAccountId: "remote", accessToken: "",
+      },
+    });
+    const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ messageId: "thanks-mid" })));
+    vi.stubGlobal("fetch", fetch);
+    try {
+      await getProcessor()({
+        ...createMockJob(data), name: "process-followup",
+      });
+      expect(fetch).toHaveBeenCalledWith(
+        expect.stringContaining("/inbox/conversations/opaque-thread/messages"),
+        expect.objectContaining({ method: "POST" }),
+      );
+      expect(mockPrisma.postbackDelivery.create).toHaveBeenCalledWith({
+        data: { id: "followup:auto_789:commenter_999" },
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("surfaces rate limits for retry and stops retries for ambiguous delivery", async () => {
+    mockPrisma.automation.findFirst.mockResolvedValue(campaign);
+    const process = getProcessor();
+    const job = { ...createMockJob(data), name: "process-followup" };
+    const error = new RateLimitError("retry later");
+    mockSendDirectMessage.mockRejectedValueOnce(error);
+    await expect(process(job)).rejects.toBe(error);
+    expect(mockPrisma.postbackDelivery.delete).toHaveBeenCalledOnce();
+    mockSendDirectMessage.mockRejectedValueOnce(new Error("connection lost"));
+    await expect(process(job)).rejects.toMatchObject({ name: "UnrecoverableError" });
+    expect(mockPrisma.postbackDelivery.delete).toHaveBeenCalledOnce();
+  });
+});

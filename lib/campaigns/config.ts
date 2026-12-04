@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+export const DEFAULT_THANK_YOU = "Btw just wanted to say thanks for following me, I appreciate the support 🙌";
+
 const fields = z.object({
   name: z.string().min(1).max(100),
   goal: z.string().min(1).max(120).optional().nullable(),
@@ -21,9 +23,9 @@ const fields = z.object({
   followPromptButtonLabel: z.string().max(20).optional().nullable(),
   followUpEnabled: z.boolean().optional().default(false),
   followUpMessage: z.string().max(1000).optional().nullable(),
-  // Minutes to wait before the follow-up. Capped at 24h so it stays inside
+  // Minutes to wait before the follow-up. Capped below 24h so it stays inside
   // Instagram's messaging window.
-  followUpDelayMinutes: z.number().int().min(0).max(1440).optional().default(0),
+  followUpDelayMinutes: z.number().int().min(0).max(1439).optional().default(0),
   publicReplyEnabled: z.boolean().optional().default(false),
   publicReplyMessage: z.string().max(1000).optional().nullable(),
   publicReplyMessages: z
@@ -47,6 +49,8 @@ const fields = z.object({
 });
 
 type TriggerSettings = {
+  followUpEnabled: boolean;
+  followUpMessage?: string | null;
   matchAnyWord: boolean;
   keywords: string[];
   openingDmEnabled: boolean;
@@ -55,6 +59,9 @@ type TriggerSettings = {
 };
 
 function checkTrigger(d: TriggerSettings, ctx: z.RefinementCtx) {
+  if (d.followUpEnabled && !d.followUpMessage?.trim()) {
+    ctx.addIssue({ code: "custom", message: "Add a follow-up message.", path: ["followUpMessage"] });
+  }
   if (!d.matchAnyWord && !d.keywords.length) {
     ctx.addIssue({ code: "custom", message: "Add at least one keyword, or match any word", path: ["keywords"] });
   }

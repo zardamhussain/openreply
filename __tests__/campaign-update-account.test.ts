@@ -61,6 +61,13 @@ beforeEach(() => {
 });
 
 describe("PATCH /api/automations", () => {
+  it("rejects clearing the message while its follow-up remains enabled", async () => {
+    mockPrisma.automation.findFirst.mockResolvedValue({ followUpEnabled: true, followUpMessage: "Thanks!" });
+    const response = await PATCH(patchRequest({ followUpMessage: null }));
+    expect(response.status).toBe(400);
+    expect(mockPrisma.automation.update).not.toHaveBeenCalled();
+  });
+
   it("moves the campaign to another account in the same workspace", async () => {
     mockPrisma.socialAccount.findFirst.mockResolvedValue({ id: "account_new" });
 

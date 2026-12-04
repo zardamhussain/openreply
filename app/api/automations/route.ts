@@ -46,7 +46,7 @@ const updateAutomationSchema = z.object({
   followPromptButtonLabel: z.string().max(20).optional().nullable(),
   followUpEnabled: z.boolean().optional(),
   followUpMessage: z.string().max(1000).optional().nullable(),
-  followUpDelayMinutes: z.number().int().min(0).max(1440).optional(),
+  followUpDelayMinutes: z.number().int().min(0).max(1439).optional(),
   publicReplyEnabled: z.boolean().optional(),
   publicReplyMessage: z.string().max(1000).optional().nullable(),
   publicReplyMessages: z.array(z.string().max(1000)).max(10).optional(),
@@ -403,6 +403,11 @@ export async function PATCH(request: NextRequest) {
   if (automationData.requireFollow === false) {
     automationData.followPromptMessage = null;
     automationData.followPromptButtonLabel = null;
+  }
+  if ((automationData.followUpEnabled !== undefined || automationData.followUpMessage !== undefined) &&
+      (automationData.followUpEnabled ?? existing.followUpEnabled) &&
+      !(automationData.followUpMessage === undefined ? existing.followUpMessage : automationData.followUpMessage)?.trim()) {
+    return NextResponse.json({ success: false, error: "Add a follow-up message." }, { status: 400 });
   }
   if (automationData.followUpEnabled === false) {
     automationData.followUpMessage = null;

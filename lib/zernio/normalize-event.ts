@@ -4,20 +4,27 @@ import type { parseCommentEvents } from '@/lib/meta/webhook';
 
 type InstagramPayload = Parameters<typeof parseCommentEvents>[0];
 
+export const zernioInboxAccountSchema = z.object({
+  platform: z.enum(['instagram', 'threads']),
+  accountId: z.string().min(1).optional(),
+  id: z.string().min(1).optional(),
+}).transform(({ platform, accountId, id }) => ({ platform, id: accountId ?? id }))
+  .pipe(z.object({ platform: z.enum(['instagram', 'threads']), id: z.string().min(1) }));
+
 const envelopeSchema = z.object({
   id: z.string().min(1),
   event: z.string(),
-  account: z.object({ id: z.string(), platform: z.enum(['instagram', 'threads']) }),
+  account: zernioInboxAccountSchema,
   comment: z.object({
     id: z.string().min(1), platformPostId: z.string().min(1), text: z.string(),
     author: z.object({ id: z.string().min(1), username: z.string().optional(), isOwnAccount: z.boolean().optional() }),
   }).optional(),
   message: z.object({
-    platformMessageId: z.string().min(1), direction: z.enum(['incoming', 'outgoing']),
+    conversationId: z.string().min(1).optional(), platformMessageId: z.string().min(1), direction: z.enum(['incoming', 'outgoing']),
     text: z.string().nullable(), sender: z.object({ id: z.string().min(1) }),
   }).optional(),
-  conversation: z.object({ participantId: z.string().nullish() }).optional(),
-  metadata: z.object({ postbackPayload: z.string().optional(), postbackTitle: z.string().optional() }).optional(),
+  conversation: z.object({ id: z.string().optional(), participantId: z.string().nullish() }).optional(),
+  metadata: z.object({ postbackPayload: z.string().optional(), postbackTitle: z.string().optional() }).nullish(),
   statusAt: z.string().optional(),
 });
 
@@ -49,12 +56,13 @@ export function normalizeZernioEvent({ payload, account }: {
     entry.changes = [{ field: 'comments', value: { id: comment.id, text: comment.text, from: comment.author, media: { id: comment.platformPostId } } }];
   } else if (event === 'message.received' && message?.direction === 'incoming') {
     const sender = { id: message.sender.id };
+    const conversationId = message.conversationId ?? conversation?.id;
     entry.messaging = [metadata?.postbackPayload
-      ? { sender, postback: { mid: message.platformMessageId, payload: metadata.postbackPayload, title: metadata.postbackTitle } }
-      : { sender, message: { mid: message.platformMessageId, text: message.text ?? '' } }];
+      ? { conversationId, sender, postback: { mid: message.platformMessageId, payload: metadata.postbackPayload, title: metadata.postbackTitle } }
+      : { conversationId, sender, message: { mid: message.platformMessageId, text: message.text ?? '' } }];
   } else if (event === 'message.read' && conversation?.participantId) {
     const watermark = statusAt ? Date.parse(statusAt) : undefined;
-    entry.messaging = [{ sender: { id: conversation.participantId }, read: { watermark: watermark !== undefined && Number.isFinite(watermark) ? watermark : undefined } }];
+    entry.messaging = [{ conversationId: conversation.id, sender: { id: conversation.participantId }, read: { watermark: watermark !== undefined && Number.isFinite(watermark) ? watermark : undefined } }];
   } else {
     return null;
   }

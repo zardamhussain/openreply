@@ -89,6 +89,14 @@ function payload() {
     targets: [{ socialAccountId: "threads", campaignConfig: config }],
   };
 }
+it("rejects a new video without a public thumbnail before opening a database transaction", async () => {
+  const video = { url: "https://cdn.example.com/clip.mp4" };
+  for (const thumbnailUrl of [undefined, "http://localhost/cover.jpg"]) {
+    await expect(savePost({} as WorkspaceContext, {
+      ...payload(), media: [{ ...video, thumbnailUrl }],
+    })).rejects.toThrow("public HTTPS thumbnail");
+  }
+});
 describe.skipIf(!url)("scheduled posts database lifecycle", () => {
   beforeAll(async () => {
     sql = new Client({ connectionString: url });
@@ -134,7 +142,7 @@ describe.skipIf(!url)("scheduled posts database lifecycle", () => {
   });
   it("stores direct media URLs and duplicates them in carousel order", async () => {
     const media=[
-      {url:"https://cdn.example.com/clip?version=2",mimeType:"video/mp4"},
+      {url:"https://cdn.example.com/clip?version=2",mimeType:"video/mp4",thumbnailUrl:"https://cdn.example.com/poster.jpg"},
       {url:"https://cdn.example.com/cover.jpg",mimeType:"image/jpeg"},
     ];
     const post=await savePost(context,{...payload(),intent:"draft",media});

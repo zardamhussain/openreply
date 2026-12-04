@@ -31,6 +31,10 @@ beforeEach(() => {
 });
 
 describe("scheduled campaign activation", () => {
+  it("requires deliverable text when a thank-you is enabled", () => {
+    expect(() => validatePendingCampaign("INSTAGRAM", { ...config, followUpEnabled: true, followUpMessage: "  " })).toThrow("Add a follow-up message.");
+  });
+
   it.each(["INSTAGRAM", "THREADS"])("creates a scoped active %s campaign exactly once for the native parent", async platform => {
     const row = target(platform);
     db.scheduledPostTarget.findUnique.mockResolvedValue(row);
