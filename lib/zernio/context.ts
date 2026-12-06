@@ -8,18 +8,20 @@ import { prisma } from "@/lib/db/client";
  * access token for a Zernio-connected account. The API key belongs to the
  * workspace, and the account id is the Zernio account that answers.
  */
+export type ZernioPlatform = "instagram" | "threads" | "youtube";
+
 export type ZernioAccountContext = {
   provider: "ZERNIO";
   apiKey: string;
   accountId: string;
-  platform: "instagram" | "threads";
+  platform: ZernioPlatform;
 };
 
 export async function createZernioContext(account: {
   workspaceId: string;
   zernioAccountId: string | null;
   zernioConnectionId: string | null;
-  platform: "instagram" | "threads";
+  platform: ZernioPlatform;
 }): Promise<ZernioAccountContext> {
   if (!account.zernioAccountId)
     throw new Error("Zernio account is not connected");

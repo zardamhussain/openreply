@@ -7,7 +7,7 @@ export interface AccountOption {
   id: string;
   username: string;
   platformUserId: string;
-  platform?: "INSTAGRAM" | "THREADS";
+  platform?: "INSTAGRAM" | "THREADS" | "YOUTUBE";
   name?: string | null;
 }
 
@@ -26,7 +26,7 @@ export default function AccountSelect({
   includeAll = true,
   label,
 }: AccountSelectProps) {
-  const { t } = useI18n();
+  const { t, label: platformLabel } = useI18n();
   return (
     <label className="flex flex-col gap-2 text-sm">
       <span className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
@@ -40,9 +40,7 @@ export default function AccountSelect({
         {includeAll && <option value="all">{t("All accounts")}</option>}
         {accounts.map((account) => (
           <option key={account.id} value={account.id}>
-            {account.platform === "THREADS"
-              ? `${t("Threads")} · @${account.username}`
-              : `${t("Instagram")} · @${account.username}`}
+            {`${platformLabel(account.platform ?? "INSTAGRAM")} · @${account.username}`}
           </option>
         ))}
       </select>

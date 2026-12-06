@@ -515,5 +515,22 @@
   "Threads accounts": "Threads 帳號",
   "Zernio connection": "Zernio 連線",
   "e.g. photogpt": "例如 photogpt",
-  "Connect Instagram and Threads accounts through Zernio. OpenReply registers the webhook and runs your campaigns on your own infrastructure.": "透過 Zernio 連接 Instagram 與 Threads 帳號。OpenReply 會自行註冊 webhook，並在您自己的環境中執行活動。"
+  "Connect Instagram and Threads accounts through Zernio. OpenReply registers the webhook and runs your campaigns on your own infrastructure.": "透過 Zernio 連接 Instagram 與 Threads 帳號。OpenReply 會自行註冊 webhook，並在您自己的環境中執行活動。",
+  "YouTube": "YouTube",
+  "YouTube Connection": "YouTube 連線",
+  "YouTube channels": "YouTube 頻道",
+  "Scheduled videos publish to these channels through Zernio.": "排定的影片會透過 Zernio 發布到這些頻道。",
+  "Connect a YouTube channel": "連接 YouTube 頻道",
+  "Connect a YouTube channel through Zernio, then select it above.": "透過 Zernio 連接 YouTube 頻道，並在上方選取。",
+  "No YouTube channel is connected to this Zernio profile yet.": "此 Zernio 設定檔尚未連接 YouTube 頻道。",
+  "A YouTube post is one video. OpenReply publishes it with the title, visibility and category you set in the composer.": "YouTube 貼文是一支影片。OpenReply 會使用你在編輯器中設定的標題、瀏覽權限與分類來發布。",
+  "Disconnect YouTube? Scheduled videos for this channel will stop publishing.": "要中斷 YouTube 連線嗎？此頻道的排定影片將停止發布。",
+  "Made for kids": "適合兒童觀看",
+  "Altered or synthetic content": "經過修改或合成的內容",
+  "Public": "公開",
+  "Unlisted": "不公開",
+  "Private": "私人",
+  "YouTube may block views until this is set. Marking a video for kids turns off comments, notifications, personalized ads, end screens and cards for it.": "YouTube 可能在此設定完成前封鎖觀看。標示為適合兒童會關閉該影片的留言、通知、個人化廣告、片尾畫面和資訊卡。",
+  "Use this when the video shows realistic content that was altered or generated. YouTube adds a disclosure label; videos created with PhotoGPT usually need it.": "當影片包含經過修改或生成、看起來很真實的內容時請勾選。YouTube 會加上揭露標籤；用 PhotoGPT 製作的影片通常需要。"
 }
+

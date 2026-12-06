@@ -3,14 +3,23 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useSyncExternalStore } from "react";
-import { publicMediaUrl, mediaTypeFromUrl, videoThumbnailUrl } from "@/lib/scheduler/media";
+import {
+  publicMediaUrl,
+  mediaTypeFromUrl,
+  videoThumbnailUrl,
+  YOUTUBE_CATEGORIES,
+  YOUTUBE_DESCRIPTION_LIMIT,
+  YOUTUBE_TITLE_LIMIT,
+  type YoutubeVisibility,
+} from "@/lib/scheduler/media";
 import AccountAvatar from "./account-avatar";
 import { scheduledInstants } from "@/lib/posts/time";
 import { CommentAutomation } from "./comment-automation";
 import type { PendingCampaignInput } from "@/lib/campaigns/config";
-import { button, field, primary, label, MediaPreview } from "./post-elements";
+import { button, field, primary, MediaPreview } from "./post-elements";
+import { useI18n } from "@/lib/i18n/provider";
 
-type Platform = "INSTAGRAM" | "THREADS";
+type Platform = "INSTAGRAM" | "THREADS" | "YOUTUBE";
 type Account = {
   id: string;
   username: string;
@@ -27,6 +36,11 @@ type Asset = {
 type Target = {
   socialAccountId: string;
   caption?: string | null;
+  videoTitle?: string | null;
+  videoVisibility?: YoutubeVisibility | null;
+  videoCategoryId?: string | null;
+  videoMadeForKids?: boolean | null;
+  videoSyntheticMedia?: boolean | null;
   campaignConfig?: PendingCampaignInput | null;
 };
 type Existing = {
@@ -39,6 +53,11 @@ type Existing = {
   targets: {
     socialAccountId: string;
     caption: string | null;
+    videoTitle: string | null;
+    videoVisibility: string | null;
+    videoCategoryId: string | null;
+    videoMadeForKids: boolean | null;
+    videoSyntheticMedia: boolean | null;
     campaignConfig: unknown;
   }[];
 };
@@ -68,6 +87,7 @@ export default function PostComposer({
   date?: string;
 }) {
   const router = useRouter();
+  const { label: platformLabel } = useI18n();
   const [targets, setTargets] = useState<Target[]>(
     (existing?.targets as Target[]) ?? [],
   );
@@ -206,7 +226,15 @@ export default function PostComposer({
                 onChange={(e) =>
                   setTargets((all) =>
                     e.target.checked
-                      ? [...all, { socialAccountId: a.id }]
+                      ? [
+                          ...all,
+                          {
+                            socialAccountId: a.id,
+                            ...(a.platform === "YOUTUBE"
+                              ? { videoVisibility: "public" as const, videoCategoryId: "22" }
+                              : {}),
+                          },
+                        ]
                       : all.filter((t) => t.socialAccountId !== a.id),
                   )
                 }
@@ -216,7 +244,7 @@ export default function PostComposer({
                 platform={a.platform}
                 username={a.username}
               />{" "}
-              {label(a.platform)} · @{a.username} ·{" "}
+              {platformLabel(a.platform)} · @{a.username} ·{" "}
               {a.expired ? "Expired" : "Connected"}
             </label>
             {a.platform === "INSTAGRAM" &&
@@ -337,11 +365,103 @@ export default function PostComposer({
         const a = accounts.find((a) => a.id === t.socialAccountId);
         if (!a) return null;
         const text = t.caption ?? caption;
+        const youtube = a.platform === "YOUTUBE";
+        const limit = youtube
+          ? YOUTUBE_DESCRIPTION_LIMIT
+          : a.platform === "THREADS"
+            ? 500
+            : 2200;
         return (
           <section className={section} key={a.id}>
             <h2 className="font-semibold">
-              {label(a.platform)} · @{a.username}
+              {platformLabel(a.platform)} · @{a.username}
             </h2>
+            {youtube && (
+              <>
+                <label className="block">
+                  Video title
+                  <input
+                    aria-label="YouTube video title"
+                    className={field + " mt-1 block w-full"}
+                    value={t.videoTitle ?? ""}
+                    maxLength={YOUTUBE_TITLE_LIMIT}
+                    placeholder={text.trim().split("\n")[0] ?? ""}
+                    onChange={(e) => patch(a.id, { videoTitle: e.target.value })}
+                  />
+                </label>
+                <p className="text-xs text-muted">
+                  {Array.from(t.videoTitle?.trim() || text.trim().split("\n")[0] || "")
+                    .length}{" "}
+                  /{YOUTUBE_TITLE_LIMIT} characters. An empty title uses the
+                  first line of the description.
+                </p>
+                <div className="flex flex-wrap gap-4">
+                  <label>
+                    Visibility
+                    <select
+                      aria-label="Visibility"
+                      className={field + " mt-1 block"}
+                      value={t.videoVisibility ?? "public"}
+                      onChange={(e) =>
+                        patch(a.id, {
+                          videoVisibility: e.target.value as YoutubeVisibility,
+                        })
+                      }
+                    >
+                      <option value="public">Public</option>
+                      <option value="unlisted">Unlisted</option>
+                      <option value="private">Private</option>
+                    </select>
+                  </label>
+                  <label>
+                    Category
+                    <select
+                      className={field + " mt-1 block"}
+                      value={t.videoCategoryId ?? "22"}
+                      onChange={(e) =>
+                        patch(a.id, { videoCategoryId: e.target.value })
+                      }
+                    >
+                      {YOUTUBE_CATEGORIES.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                <label className="block">
+                  <input
+                    type="checkbox"
+                    checked={t.videoMadeForKids === true}
+                    onChange={(e) =>
+                      patch(a.id, { videoMadeForKids: e.target.checked })
+                    }
+                  />{" "}
+                  Made for kids
+                </label>
+                <p className="text-xs text-muted">
+                  YouTube may block views until this is set. Marking a video for
+                  kids turns off comments, notifications, personalized ads, end
+                  screens and cards for it.
+                </p>
+                <label className="block">
+                  <input
+                    type="checkbox"
+                    checked={t.videoSyntheticMedia === true}
+                    onChange={(e) =>
+                      patch(a.id, { videoSyntheticMedia: e.target.checked })
+                    }
+                  />{" "}
+                  Altered or synthetic content
+                </label>
+                <p className="text-xs text-muted">
+                  Use this when the video shows realistic content that was
+                  altered or generated. YouTube adds a disclosure label; videos
+                  created with PhotoGPT usually need it.
+                </p>
+              </>
+            )}
             <label>
               <input
                 type="checkbox"
@@ -350,39 +470,53 @@ export default function PostComposer({
                   patch(a.id, { caption: e.target.checked ? caption : null })
                 }
               />{" "}
-              Customize caption
+              {youtube ? "Customize description" : "Customize caption"}
             </label>
             {t.caption != null && (
               <textarea
-                aria-label={label(a.platform) + " caption"}
+                aria-label={
+                  platformLabel(a.platform) + (youtube ? " description" : " caption")
+                }
                 className={field + " block w-full"}
+                rows={youtube ? 8 : 3}
                 value={t.caption}
                 onChange={(e) => patch(a.id, { caption: e.target.value })}
               />
             )}
             <p className="text-xs text-muted">
-              {Array.from(text).length} /{" "}
-              {a.platform === "THREADS" ? 500 : 2200} characters
+              {Array.from(text).length} / {limit} characters
             </p>
             <details>
-              <summary>Illustrative {label(a.platform)} preview</summary>
+              <summary>Illustrative {platformLabel(a.platform)} preview</summary>
               <article className="my-3 max-w-sm space-y-2 rounded border border-border p-4">
                 <strong>@{a.username}</strong>
-                {a.platform === "INSTAGRAM" && media[0] && (
-                  <MediaPreview asset={media[0]} />
+                {youtube && media[0] && <MediaPreview asset={media[0]} />}
+                {youtube && (
+                  <p className="font-medium">
+                    {t.videoTitle?.trim() || text.trim().split("\n")[0]}
+                  </p>
                 )}
                 <p className="whitespace-pre-wrap">{text}</p>
-                {a.platform === "THREADS" && media[0] && (
+                {!youtube && a.platform === "THREADS" && media[0] && (
                   <MediaPreview asset={media[0]} />
                 )}
               </article>
             </details>
-            <h3 className="font-semibold">Comment automation</h3>
-            <CommentAutomation
-              platform={a.platform}
-              value={t.campaignConfig ?? null}
-              onChange={(campaignConfig) => patch(a.id, { campaignConfig })}
-            />
+            {a.platform === "YOUTUBE" ? (
+              <p className="text-sm text-muted">
+                YouTube publishes one MP4 video per post. Comments on the video
+                are not part of OpenReply, so there is no comment automation.
+              </p>
+            ) : (
+              <>
+                <h3 className="font-semibold">Comment automation</h3>
+                <CommentAutomation
+                  platform={a.platform}
+                  value={t.campaignConfig ?? null}
+                  onChange={(campaignConfig) => patch(a.id, { campaignConfig })}
+                />
+              </>
+            )}
           </section>
         );
       })}

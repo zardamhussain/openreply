@@ -15,7 +15,7 @@ export async function listProfiles(apiKey: string) {
 }
 
 /** The platforms OpenReply reads accounts for through Zernio. */
-export type ZernioPlatform = 'instagram' | 'threads';
+export type ZernioPlatform = 'instagram' | 'threads' | 'youtube';
 
 export type ZernioRemoteAccount = {
   id: string;
@@ -27,9 +27,10 @@ export type ZernioRemoteAccount = {
 /**
  * The accounts of a Zernio profile on one platform.
  *
- * Zernio serves Instagram and Threads accounts the same way, so one call
- * covers both. `platformUserId` is the platform's own id for the account: the
- * Instagram id for Instagram, the Threads user id for Threads.
+ * Zernio serves every platform's accounts the same way, so one call covers
+ * all of them. `platformUserId` is the platform's own id for the account: the
+ * Instagram id for Instagram, the Threads user id for Threads, the channel id
+ * for YouTube.
  */
 export async function listZernioAccounts({ apiKey, profileId, platform }: { apiKey: string; profileId: string; platform: ZernioPlatform }): Promise<ZernioRemoteAccount[]> {
   const data = accountsSchema.parse(await zernioRequest({ apiKey, path: `/accounts?profileId=${encodeURIComponent(profileId)}&platform=${platform}` }));
@@ -43,6 +44,10 @@ export async function listInstagramAccounts({ apiKey, profileId }: { apiKey: str
 
 export async function listThreadsAccounts({ apiKey, profileId }: { apiKey: string; profileId: string }) {
   return listZernioAccounts({ apiKey, profileId, platform: 'threads' });
+}
+
+export async function listYoutubeAccounts({ apiKey, profileId }: { apiKey: string; profileId: string }) {
+  return listZernioAccounts({ apiKey, profileId, platform: 'youtube' });
 }
 
 export async function listWebhooks(apiKey: string) {

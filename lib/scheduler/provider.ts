@@ -6,7 +6,12 @@ import { RateLimitError, TokenExpiredError } from "@/lib/meta/client";
 import { decryptToken } from "@/lib/meta/oauth";
 import { createZernioContext } from "@/lib/zernio/context";
 import { zernioRequest, ZernioApiError } from "@/lib/zernio/client";
-import { publicMediaUrl, type PublicationPlatform } from "./media";
+import {
+  publicMediaUrl,
+  youtubeTitle,
+  youtubeVisibility,
+  type PublicationPlatform,
+} from "./media";
 
 type Connection = { account: ProviderAccount; platform: PublicationPlatform };
 export type PublicationInput = Connection & {
@@ -14,6 +19,14 @@ export type PublicationInput = Connection & {
   media: { url: string; mimeType: string; thumbnailUrl?: string | null }[];
   operationId: string;
   scheduledAt?: Date | null;
+  /** YouTube only. The description is `caption`. */
+  video?: {
+    title?: string | null;
+    visibility?: string | null;
+    categoryId?: string | null;
+    madeForKids?: boolean | null;
+    syntheticMedia?: boolean | null;
+  };
 };
 export class PublicationRejectedError extends Error {}
 export class PublicationFailedError extends PublicationRejectedError {}
@@ -28,6 +41,7 @@ export class PublicationTransientError extends Error {
 }
 export class PublicationRateLimitError extends PublicationTransientError {}
 function platformName(input: Connection) {
+  if (input.platform === "YOUTUBE") return "youtube";
   return input.platform === "INSTAGRAM" ? "instagram" : "threads";
 }
 function zernio(input: Connection) {
@@ -256,12 +270,16 @@ export async function publishPrepared(
   const urls = publicationMediaUrls(input);
   if (input.account.provider === "ZERNIO") {
     const ctx = await zernio(input);
+    const youtube = input.platform === "YOUTUBE";
     const mediaItems = input.media.map((m, index) => ({
       type: m.mimeType === "video/mp4" ? "video" : "image",
       url: urls[index],
       ...(input.platform === "INSTAGRAM" && input.media.length === 1 &&
         m.mimeType === "video/mp4" && m.thumbnailUrl
         ? { instagramThumbnail: publicMediaUrl(m.thumbnailUrl) } : {}),
+      // YouTube calls the custom cover `thumbnail` on the media item.
+      ...(youtube && m.mimeType === "video/mp4" && m.thumbnailUrl
+        ? { thumbnail: publicMediaUrl(m.thumbnailUrl) } : {}),
     }));
     const response = await zernioRequest<{
       post?: RemotePost;
@@ -275,7 +293,28 @@ export async function publishPrepared(
         content: input.caption,
         mediaItems,
         externalId: input.operationId,
-        platforms: [{ platform: ctx.platform, accountId: ctx.accountId }],
+        platforms: [
+          {
+            platform: ctx.platform,
+            accountId: ctx.accountId,
+            ...(youtube
+              ? {
+                  platformSpecificData: {
+                    title: youtubeTitle(input.video?.title, input.caption),
+                    visibility: youtubeVisibility(input.video?.visibility),
+                    ...(input.video?.categoryId
+                      ? { categoryId: input.video.categoryId }
+                      : {}),
+                    // Sent explicitly: YouTube may block views until this is set.
+                    madeForKids: input.video?.madeForKids === true,
+                    ...(input.video?.syntheticMedia
+                      ? { containsSyntheticMedia: true }
+                      : {}),
+                  },
+                }
+              : {}),
+          },
+        ],
         ...(input.scheduledAt && input.scheduledAt.getTime() > Date.now()
           ? { scheduledFor: input.scheduledAt.toISOString() }
           : { publishNow: true }),
@@ -403,10 +442,13 @@ function publicationTime(raw?: string) {
 }
 function safePermalink(raw: string, platform: PublicationPlatform) {
   const url = new URL(raw);
+  // YouTube Shorts and videos both resolve on youtube.com.
   const hosts =
     platform === "INSTAGRAM"
       ? ["instagram.com"]
-      : ["threads.net", "threads.com"];
+      : platform === "YOUTUBE"
+        ? ["youtube.com", "youtu.be"]
+        : ["threads.net", "threads.com"];
   if (
     url.protocol !== "https:" ||
     !hosts.includes(url.hostname.replace(/^www\./, ""))

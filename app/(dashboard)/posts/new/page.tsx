@@ -45,6 +45,11 @@ export default async function NewPost({
                   {
                     socialAccountId: t.socialAccountId,
                     caption: t.caption,
+                    videoTitle: t.videoTitle,
+                    videoVisibility: t.videoVisibility,
+                    videoCategoryId: t.videoCategoryId,
+                    videoMadeForKids: t.videoMadeForKids,
+                    videoSyntheticMedia: t.videoSyntheticMedia,
                     campaignConfig: t.campaignConfig,
                   },
                 ]

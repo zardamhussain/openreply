@@ -26,6 +26,9 @@ export async function activatePublishedTarget(targetId: string) {
       throw new Error("Confirmed publication on the selected account is required.");
     }
 
+    // A campaign needs a comment inbox, which YouTube does not have in OpenReply.
+    if (target.platform === "YOUTUBE")
+      throw new Error("YouTube has no comment campaigns.");
     const config = validatePendingCampaign(target.platform, target.campaignConfig);
     const data = createAutomationSchema.parse({ ...config, postId: target.nativePostId, postUrl: target.postUrl });
     const campaignId = target.campaignId ?? (await createCampaign(tx, target.post.workspaceId, target.socialAccountId, data)).id;

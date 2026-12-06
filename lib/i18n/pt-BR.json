@@ -515,5 +515,21 @@
   "Threads accounts": "Contas do Threads",
   "Zernio connection": "Conexão do Zernio",
   "e.g. photogpt": "ex.: photogpt",
-  "Connect Instagram and Threads accounts through Zernio. OpenReply registers the webhook and runs your campaigns on your own infrastructure.": "Conecte contas do Instagram e do Threads pelo Zernio. O OpenReply registra o webhook e executa suas campanhas na sua própria infraestrutura."
+  "Connect Instagram and Threads accounts through Zernio. OpenReply registers the webhook and runs your campaigns on your own infrastructure.": "Conecte contas do Instagram e do Threads pelo Zernio. O OpenReply registra o webhook e executa suas campanhas na sua própria infraestrutura.",
+  "YouTube": "YouTube",
+  "YouTube Connection": "Conexão do YouTube",
+  "YouTube channels": "Canais do YouTube",
+  "Scheduled videos publish to these channels through Zernio.": "Os vídeos agendados são publicados nesses canais pelo Zernio.",
+  "Connect a YouTube channel": "Conectar um canal do YouTube",
+  "Connect a YouTube channel through Zernio, then select it above.": "Conecte um canal do YouTube pelo Zernio e selecione-o acima.",
+  "No YouTube channel is connected to this Zernio profile yet.": "Nenhum canal do YouTube está conectado a este perfil do Zernio ainda.",
+  "A YouTube post is one video. OpenReply publishes it with the title, visibility and category you set in the composer.": "Um post do YouTube é um vídeo. O OpenReply o publica com o título, a visibilidade e a categoria definidos no editor.",
+  "Disconnect YouTube? Scheduled videos for this channel will stop publishing.": "Desconectar o YouTube? Os vídeos agendados deste canal deixarão de ser publicados.",
+  "Made for kids": "Feito para crianças",
+  "YouTube may block views until this is set. Marking a video for kids turns off comments, notifications, personalized ads, end screens and cards for it.": "O YouTube pode bloquear visualizações até que isso seja definido. Marcar um vídeo como feito para crianças desativa comentários, notificações, anúncios personalizados, telas finais e cartões nele.",
+  "Altered or synthetic content": "Conteúdo alterado ou sintético",
+  "Use this when the video shows realistic content that was altered or generated. YouTube adds a disclosure label; videos created with PhotoGPT usually need it.": "Use quando o vídeo mostra conteúdo realista que foi alterado ou gerado. O YouTube adiciona um aviso; vídeos criados com o PhotoGPT normalmente precisam disso.",
+  "Public": "Público",
+  "Unlisted": "Não listado",
+  "Private": "Privado"
 }

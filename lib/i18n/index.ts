@@ -61,6 +61,10 @@ const labels: Record<string, StaticMessageKey> = {
   Fri: "Fri",
   Sat: "Sat",
   Sun: "Sun",
+  // Platform labels shown next to a post.
+  INSTAGRAM: "Instagram",
+  THREADS: "Threads",
+  YOUTUBE: "YouTube",
 };
 
 export function createI18n(locale: Locale) {

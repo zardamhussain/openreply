@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { zernioLink } from '@/lib/zernio-links';
 
 type ZernioAccount = { id: string; username: string; platformUserId: string; connected?: boolean };
+type ZernioPlatformKey = 'instagram' | 'threads' | 'youtube';
 
 export type ConnectionData = {
   id: string;
@@ -16,6 +17,7 @@ export type ConnectionData = {
   profiles: { id: string; name: string }[];
   accounts: ZernioAccount[];
   threadsAccounts: ZernioAccount[];
+  youtubeAccounts: ZernioAccount[];
 };
 
 type ConnectionList = { configured: boolean; connections: ConnectionData[] };
@@ -24,6 +26,48 @@ type ConnectionList = { configured: boolean; connections: ConnectionData[] };
 export type Draft = { label: string; profileId: string };
 
 type Act = (args: { path?: string; method: string; body?: unknown }) => Promise<void>;
+
+/**
+ * The accounts Zernio holds for one platform in this profile, each with the
+ * action that imports it into OpenReply.
+ */
+function ZernioAccountList({
+  title,
+  empty,
+  connectLabel,
+  note,
+  platform,
+  accounts,
+  connectionId,
+  busy,
+  onAct,
+}: {
+  title: string;
+  empty: string;
+  connectLabel: string;
+  note: string;
+  platform: ZernioPlatformKey;
+  accounts: ZernioAccount[];
+  connectionId: string;
+  busy: boolean;
+  onAct: Act;
+}) {
+  const { t } = useI18n();
+  return (
+    <div className="mt-4 space-y-2 border-t border-border pt-4">
+      <p className="text-sm font-medium">{title}</p>
+      {accounts.map(a => (
+        <div key={a.id} className="flex flex-wrap items-center justify-between gap-3 text-sm">
+          <span>@{a.username}</span>
+          <button disabled={busy || a.connected} onClick={() => void onAct({ path: 'accounts', method: 'POST', body: { connectionId, accountId: a.id, platform } })} className="rounded-lg border border-border bg-surface px-3 py-2 text-foreground disabled:opacity-50">{a.connected ? t("Connected") : t("Use in OpenReply")}</button>
+        </div>
+      ))}
+      {!accounts.length && <p className="text-sm">{empty}</p>}
+      <button disabled={busy} onClick={() => void onAct({ path: 'connect', method: 'POST', body: { connectionId, platform } })} className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground disabled:opacity-50">{connectLabel}</button>
+      <p className="text-xs leading-5">{note}</p>
+    </div>
+  );
+}
 
 /**
  * One Zernio connection: its own name, profile, webhook and accounts.
@@ -50,9 +94,11 @@ export function ZernioConnectionCard({
   // The name the user gave it wins, then the Zernio profile name, then a
   // plain fallback.
   const title = draft.label.trim() || profileName || t("Zernio connection");
-  const connectedCount =
-    connection.accounts.filter(a => a.connected).length +
-    connection.threadsAccounts.filter(a => a.connected).length;
+  const connectedCount = [
+    connection.accounts,
+    connection.threadsAccounts,
+    connection.youtubeAccounts,
+  ].reduce((total, list) => total + list.filter(a => a.connected).length, 0);
 
   return (
     <div className="rounded-xl border border-border p-4">
@@ -79,20 +125,39 @@ export function ZernioConnectionCard({
       </form>
 
       {connection.webhookReady && <>
-        <div className="mt-4 space-y-2 border-t border-border pt-4">
-          <p className="text-sm font-medium">{t("Instagram accounts")}</p>
-          {connection.accounts.map(a => <div key={a.id} className="flex flex-wrap items-center justify-between gap-3 text-sm"><span>@{a.username}</span><button disabled={busy || a.connected} onClick={() => void onAct({ path: 'accounts', method: 'POST', body: { connectionId: connection.id, accountId: a.id, platform: 'instagram' } })} className="rounded-lg border border-border bg-surface px-3 py-2 text-foreground disabled:opacity-50">{a.connected ? t("Connected") : t("Use in OpenReply")}</button></div>)}
-          {!connection.accounts.length && <p className="text-sm">{t("No Instagram account in this profile yet.")}</p>}
-          <button disabled={busy} onClick={() => void onAct({ path: 'connect', method: 'POST', body: { connectionId: connection.id, platform: 'instagram' } })} className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground disabled:opacity-50">{t("Connect an Instagram account")}</button>
-          <p className="text-xs leading-5">{t("After connecting Instagram, return here and select it for OpenReply. Keep Zernio automations off for these campaigns to avoid sending twice.")}</p>
-        </div>
-        <div className="mt-4 space-y-2 border-t border-border pt-4">
-          <p className="text-sm font-medium">{t("Threads accounts")}</p>
-          {connection.threadsAccounts.map(a => <div key={a.id} className="flex flex-wrap items-center justify-between gap-3 text-sm"><span>@{a.username}</span><button disabled={busy || a.connected} onClick={() => void onAct({ path: 'accounts', method: 'POST', body: { connectionId: connection.id, accountId: a.id, platform: 'threads' } })} className="rounded-lg border border-border bg-surface px-3 py-2 text-foreground disabled:opacity-50">{a.connected ? t("Connected") : t("Use in OpenReply")}</button></div>)}
-          {!connection.threadsAccounts.length && <p className="text-sm">{t("No Threads account is connected to this Zernio profile yet.")}</p>}
-          <button disabled={busy} onClick={() => void onAct({ path: 'connect', method: 'POST', body: { connectionId: connection.id, platform: 'threads' } })} className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground disabled:opacity-50">{t("Connect a Threads account")}</button>
-          <p className="text-xs leading-5">{t("A Threads campaign answers a comment with a public reply. Keep Zernio automations off for these campaigns to avoid sending twice.")}</p>
-        </div>
+        <ZernioAccountList
+          title={t("Instagram accounts")}
+          empty={t("No Instagram account in this profile yet.")}
+          connectLabel={t("Connect an Instagram account")}
+          note={t("After connecting Instagram, return here and select it for OpenReply. Keep Zernio automations off for these campaigns to avoid sending twice.")}
+          platform="instagram"
+          accounts={connection.accounts}
+          connectionId={connection.id}
+          busy={busy}
+          onAct={onAct}
+        />
+        <ZernioAccountList
+          title={t("Threads accounts")}
+          empty={t("No Threads account is connected to this Zernio profile yet.")}
+          connectLabel={t("Connect a Threads account")}
+          note={t("A Threads campaign answers a comment with a public reply. Keep Zernio automations off for these campaigns to avoid sending twice.")}
+          platform="threads"
+          accounts={connection.threadsAccounts}
+          connectionId={connection.id}
+          busy={busy}
+          onAct={onAct}
+        />
+        <ZernioAccountList
+          title={t("YouTube channels")}
+          empty={t("No YouTube channel is connected to this Zernio profile yet.")}
+          connectLabel={t("Connect a YouTube channel")}
+          note={t("A YouTube post is one video. OpenReply publishes it with the title, visibility and category you set in the composer.")}
+          platform="youtube"
+          accounts={connection.youtubeAccounts}
+          connectionId={connection.id}
+          busy={busy}
+          onAct={onAct}
+        />
       </>}
 
       <button disabled={busy} onClick={() => { if (confirm(t("Remove the Zernio key and this OpenReply webhook? Disconnect its Instagram accounts from OpenReply first."))) void onAct({ method: 'DELETE', body: { connectionId: connection.id } }); }} className="mt-4 text-xs underline underline-offset-4 disabled:opacity-50">{t("Remove Zernio connection")}</button>

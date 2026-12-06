@@ -256,3 +256,41 @@ describe("post lifecycle", () => {
     expect(getPostStatus(["PUBLISHED", "FAILED"])).toBe("PARTIAL");
   });
 });
+
+describe("YouTube targets", () => {
+  it("hands the video title, visibility and category to the scheduler", async () => {
+    Object.assign(row, {
+      platform: "YOUTUBE",
+      provider: "ZERNIO",
+      videoTitle: "Build a REST API",
+      videoVisibility: "unlisted",
+      videoCategoryId: "27",
+      socialAccount: {
+        ...row.socialAccount,
+        platform: "YOUTUBE",
+        provider: "ZERNIO",
+      },
+    });
+    stubs.verify.mockResolvedValueOnce({
+      nativePostId: "abc123",
+      permalink: "https://www.youtube.com/watch?v=abc123",
+    });
+    await processPostJob("publish", job);
+    expect(stubs.publish).toHaveBeenCalledWith(
+      expect.objectContaining({
+        platform: "YOUTUBE",
+        video: {
+          title: "Build a REST API",
+          visibility: "unlisted",
+          categoryId: "27",
+        },
+      }),
+      "parent-container",
+    );
+    expect(row).toMatchObject({
+      status: "PUBLISHED",
+      nativePostId: "abc123",
+      postUrl: "https://www.youtube.com/watch?v=abc123",
+    });
+  });
+});

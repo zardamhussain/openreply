@@ -86,6 +86,20 @@ export default async function PostDetails({
           <h2 className="font-semibold">
             {label(t.platform)} · @{t.socialAccount?.username ?? "Disconnected"}
           </h2>
+          {t.videoTitle && (
+            <p className="font-medium">Title · {t.videoTitle}</p>
+          )}
+          {t.videoVisibility && (
+            <p className="text-sm text-muted">
+              {[
+                "Visibility · " + label(t.videoVisibility),
+                "Made for kids · " + (t.videoMadeForKids ? "Yes" : "No"),
+                ...(t.videoSyntheticMedia
+                  ? ["Altered or synthetic content"]
+                  : []),
+              ].join(" · ")}
+            </p>
+          )}
           {t.caption != null && (
             <p className="whitespace-pre-wrap">{t.caption}</p>
           )}

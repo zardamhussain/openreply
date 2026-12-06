@@ -212,6 +212,13 @@ export async function processPostJob(task: PostTask, job: PostJob) {
       media: post.media,
       operationId: `${target.id}-${job.revision}-${target.publicationGeneration}`,
       scheduledAt: post.scheduledAt,
+      video: {
+        title: target.videoTitle,
+        visibility: target.videoVisibility,
+        categoryId: target.videoCategoryId,
+        madeForKids: target.videoMadeForKids,
+        syntheticMedia: target.videoSyntheticMedia,
+      },
     };
     if (!verifyOnly) {
       const children = Array.isArray(target.providerState)

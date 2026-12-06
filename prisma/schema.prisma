@@ -496,6 +496,7 @@ enum OperationalEventLevel {
 enum SocialPlatform {
   INSTAGRAM
   THREADS
+  YOUTUBE
 }
 
 enum AccountProvider {
@@ -594,6 +595,15 @@ model ScheduledPostTarget {
   platform              SocialPlatform
   provider              AccountProvider
   caption               String?
+  /// YouTube only: the video title, visibility and category for this target.
+  /// YouTube has no caption field, so `caption` carries the description.
+  videoTitle            String?
+  videoVisibility       String?
+  videoCategoryId       String?
+  /// YouTube only. Null means the publisher default, which is false.
+  videoMadeForKids      Boolean?
+  /// YouTube only: discloses that the video contains realistic synthetic media.
+  videoSyntheticMedia   Boolean?
   status                PublishingStatus @default(DRAFT)
   providerPostId        String?
   containerId           String?

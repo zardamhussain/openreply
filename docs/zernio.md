@@ -19,7 +19,7 @@ You do **not** need the direct Meta environment variables (`INSTAGRAM_APP_ID`, `
 1. Sign in to OpenReply as the workspace **owner or admin** and open **Settings**.
 2. Create an **unrestricted read/write Zernio API key with Inbox access** in Zernio, then save it in the Zernio connection section. A profile-restricted or read-only key will not work for this integration. OpenReply saves it encrypted and does not return the saved key to the browser.
 3. Select an **existing Zernio profile** for the workspace. OpenReply registers its own signed webhook automatically. Do not manually replace webhooks used by other integrations.
-4. Select an existing Instagram account from that profile and import it. Or use the Zernio connection flow to authorize a new Instagram account, return to Settings, and import it into OpenReply.
+4. Select an existing Instagram account from that profile and import it. Or use the Zernio connection flow to authorize a new Instagram account, return to Settings, and import it into OpenReply. A YouTube channel is connected the same way, under **YouTube channels**.
 5. Create your campaign **in OpenReply**. Do not create a matching automation in Zernio, which could send duplicate replies.
 6. Comment a test keyword from a different Instagram account. Confirm the private reply arrives and appears as sent in OpenReply’s DM Logs.
 
@@ -40,6 +40,7 @@ A saved Zernio connection has one selected profile. Existing direct Meta account
 | Inbox | Opening conversations and sending replies are supported. A preview is omitted when the API does not provide message direction; this does not mean the thread is empty. |
 | Token refresh | Zernio handles its platform credentials. OpenReply’s direct Meta token refresh does not run on Zernio accounts. |
 | Threads | A Threads account answers a comment with a **public reply**, not a DM: Threads has no private messages. The tracked link rides in the reply text. Keep Zernio’s own comment automations off for these accounts. |
+| YouTube | Publishing only: one MP4 video per post, with a title, a description, a visibility and a category. Shorts are detected by YouTube from a vertical video of three minutes or less. There is no DM inbox, so YouTube cannot start a campaign. Connect the channel on Google's own account chooser; a Brand Account channel must be picked there, not the personal identity. |
 
 ## Operations and troubleshooting
 

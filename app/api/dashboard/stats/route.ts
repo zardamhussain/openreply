@@ -39,6 +39,7 @@ export async function GET(request: NextRequest) {
     workspace,
     socialAccount,
     socialAccounts,
+    youtubeAccounts,
     totalAutomations,
     activeAutomations,
     dmsSentToday,
@@ -73,8 +74,25 @@ export async function GET(request: NextRequest) {
         webhookSubscribed: true,
       },
     }),
+    // Campaigns, inboxes and logs are Instagram and Threads only. YouTube
+    // channels publish posts and cannot start a campaign, so they are left out
+    // of the account lists those screens build from.
     prisma.socialAccount.findMany({
-      where: { workspaceId },
+      where: { workspaceId, platform: { in: ["INSTAGRAM", "THREADS"] } },
+      orderBy: { connectedAt: "desc" },
+      select: {
+        id: true,
+        username: true,
+        platformUserId: true,
+        platform: true,
+        name: true,
+        provider: true,
+        tokenExpiresAt: true,
+        webhookSubscribed: true,
+      },
+    }),
+    prisma.socialAccount.findMany({
+      where: { workspaceId, platform: "YOUTUBE" },
       orderBy: { connectedAt: "desc" },
       select: {
         id: true,
@@ -210,6 +228,7 @@ export async function GET(request: NextRequest) {
       workspace,
       socialAccount,
       socialAccounts,
+      youtubeAccounts,
       selectedSocialAccountId: selectedAccountId,
       totalAutomations,
       activeAutomations,

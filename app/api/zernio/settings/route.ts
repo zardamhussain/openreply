@@ -6,7 +6,7 @@ import { getBaseUrl } from '@/lib/env';
 import { decryptToken, encryptToken } from '@/lib/meta/oauth';
 import { zernioRequest } from '@/lib/zernio/client';
 import { withConnectionLock } from '@/lib/zernio/lock-connection';
-import { ensureWebhook, listInstagramAccounts, listProfiles, listThreadsAccounts, listWebhooks } from '@/lib/zernio/manage-remote';
+import { ensureWebhook, listInstagramAccounts, listProfiles, listThreadsAccounts, listYoutubeAccounts, listWebhooks } from '@/lib/zernio/manage-remote';
 import { ConnectionError, readBody, withZernioManagement } from '@/lib/zernio/route-handler';
 
 const keyBodySchema = z.object({
@@ -35,10 +35,11 @@ export const GET = withZernioManagement(async ({ workspaceId }) => {
 
   const data = await Promise.all(connections.map(async (connection) => {
     const apiKey = decryptToken(connection.apiKey);
-    const [profiles, accounts, threadsAccounts] = await Promise.all([
+    const [profiles, accounts, threadsAccounts, youtubeAccounts] = await Promise.all([
       listProfiles(apiKey),
       connection.profileId ? listInstagramAccounts({ apiKey, profileId: connection.profileId }) : [],
       connection.profileId ? listThreadsAccounts({ apiKey, profileId: connection.profileId }) : [],
+      connection.profileId ? listYoutubeAccounts({ apiKey, profileId: connection.profileId }) : [],
     ]);
     // Only the accounts imported through this connection count as connected
     // for it. Another connection's accounts are listed under that one.
@@ -55,6 +56,7 @@ export const GET = withZernioManagement(async ({ workspaceId }) => {
       profiles,
       accounts: accounts.map(a => ({ ...a, connected: connectedIds.has(a.id) })),
       threadsAccounts: threadsAccounts.map(a => ({ ...a, connected: connectedIds.has(a.id) })),
+      youtubeAccounts: youtubeAccounts.map(a => ({ ...a, connected: connectedIds.has(a.id) })),
     };
   }));
 

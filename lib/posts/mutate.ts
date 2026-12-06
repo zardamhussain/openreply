@@ -48,6 +48,11 @@ const bodySchema = z.object({
       z.object({
         socialAccountId: z.string().min(1),
         caption: z.string().max(10000).nullable().optional(),
+        videoTitle: z.string().max(200).nullable().optional(),
+        videoVisibility: z.enum(["public", "unlisted", "private"]).nullable().optional(),
+        videoCategoryId: z.string().max(4).nullable().optional(),
+        videoMadeForKids: z.boolean().nullable().optional(),
+        videoSyntheticMedia: z.boolean().nullable().optional(),
         campaignConfig: z.unknown().nullable().optional(),
       }),
     )
@@ -212,6 +217,7 @@ export async function savePost(
               target.caption ?? input.caption,
               media,
               account.provider,
+              target,
             );
           } catch (error) {
             throw new PostError(
@@ -219,15 +225,25 @@ export async function savePost(
             );
           }
         }
+        // YouTube has no comment inbox in OpenReply, so it cannot start a campaign.
+        if (target.campaignConfig != null && account.platform === "YOUTUBE")
+          throw new PostError(
+            "YouTube has no comment automation. Remove the campaign from this destination.",
+          );
         const config =
-          target.campaignConfig == null
-            ? undefined
-            : validatePendingCampaign(account.platform, target.campaignConfig);
+          target.campaignConfig != null && account.platform !== "YOUTUBE"
+            ? validatePendingCampaign(account.platform, target.campaignConfig)
+            : undefined;
         return {
           socialAccountId: account.id,
           platform: account.platform,
           provider: account.provider,
           caption: target.caption,
+          videoTitle: target.videoTitle ?? null,
+          videoVisibility: target.videoVisibility ?? null,
+          videoCategoryId: target.videoCategoryId ?? null,
+          videoMadeForKids: target.videoMadeForKids ?? null,
+          videoSyntheticMedia: target.videoSyntheticMedia ?? null,
           status:
             input.intent === "draft"
               ? ("DRAFT" as const)
@@ -358,6 +374,11 @@ export async function actOnPost(
                 platform: t.platform,
                 provider: t.provider,
                 caption: t.caption,
+                videoTitle: t.videoTitle,
+                videoVisibility: t.videoVisibility,
+                videoCategoryId: t.videoCategoryId,
+                videoMadeForKids: t.videoMadeForKids,
+                videoSyntheticMedia: t.videoSyntheticMedia,
                 campaignConfig: t.campaignConfig ?? Prisma.DbNull,
                 campaignStatus: t.campaignConfig ? "PENDING" : "NOT_CONFIGURED",
                 status: "DRAFT",

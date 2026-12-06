@@ -1,4 +1,27 @@
-export type PublicationPlatform = "INSTAGRAM" | "THREADS";
+export type PublicationPlatform = "INSTAGRAM" | "THREADS" | "YOUTUBE";
+
+export const YOUTUBE_TITLE_LIMIT = 100;
+export const YOUTUBE_DESCRIPTION_LIMIT = 5000;
+
+export type YoutubeVisibility = "public" | "unlisted" | "private";
+
+/** YouTube's assignable category ids. "Film" (1) is omitted: YouTube no longer assigns it. */
+export const YOUTUBE_CATEGORIES = [
+  { id: "2", name: "Autos & Vehicles" },
+  { id: "10", name: "Music" },
+  { id: "15", name: "Pets & Animals" },
+  { id: "17", name: "Sports" },
+  { id: "19", name: "Travel & Events" },
+  { id: "20", name: "Gaming" },
+  { id: "22", name: "People & Blogs" },
+  { id: "23", name: "Comedy" },
+  { id: "24", name: "Entertainment" },
+  { id: "25", name: "News & Politics" },
+  { id: "26", name: "Howto & Style" },
+  { id: "27", name: "Education" },
+  { id: "28", name: "Science & Technology" },
+  { id: "29", name: "Nonprofits & Activism" },
+] as const;
 
 export function publicMediaUrl(raw: string): string {
   const url = URL.canParse(raw) ? new URL(raw) : null;
@@ -32,12 +55,38 @@ export function videoThumbnailUrl(raw?: string | null): string {
   throw new Error("Enter a public HTTPS thumbnail image URL for each video.");
 }
 
+/** YouTube takes the title from the target, so an empty one falls back to the description's first line. */
+export function youtubeTitle(
+  title: string | null | undefined,
+  description: string,
+): string {
+  const chosen = (title ?? "").trim() || (description.trim().split("\n")[0] ?? "");
+  const value = [...chosen].slice(0, YOUTUBE_TITLE_LIMIT).join("").trim();
+  if (!value) throw new Error("Add a YouTube video title.");
+  return value;
+}
+
+export function youtubeVisibility(value: string | null | undefined): YoutubeVisibility {
+  return value === "private" || value === "unlisted" ? value : "public";
+}
+
 export function validatePublicationContent(
   platform: PublicationPlatform,
   caption: string,
   media: readonly { mimeType: string }[],
   provider: "META" | "ZERNIO" = "META",
+  title?: { videoTitle?: string | null; videoVisibility?: string | null; videoCategoryId?: string | null },
 ) {
+  if (platform === "YOUTUBE") {
+    if (provider !== "ZERNIO")
+      throw new Error("YouTube publishes through Zernio. Connect the channel there first.");
+    if (media.length !== 1 || media[0]?.mimeType !== "video/mp4")
+      throw new Error("YouTube publishes exactly one MP4 video per post.");
+    youtubeTitle(title?.videoTitle, caption);
+    if ([...caption].length > YOUTUBE_DESCRIPTION_LIMIT)
+      throw new Error("Description exceeds YouTube's 5,000 character limit.");
+    return;
+  }
   const ig = platform === "INSTAGRAM";
   if ([...caption].length > (ig ? 2200 : 500))
     throw new Error("Caption exceeds the platform character limit.");

@@ -515,5 +515,21 @@
   "Threads accounts": "Аккаунты Threads",
   "Zernio connection": "Подключение Zernio",
   "e.g. photogpt": "например, photogpt",
-  "Connect Instagram and Threads accounts through Zernio. OpenReply registers the webhook and runs your campaigns on your own infrastructure.": "Подключите аккаунты Instagram и Threads через Zernio. OpenReply сам регистрирует вебхук и выполняет ваши кампании на вашей инфраструктуре."
+  "Connect Instagram and Threads accounts through Zernio. OpenReply registers the webhook and runs your campaigns on your own infrastructure.": "Подключите аккаунты Instagram и Threads через Zernio. OpenReply сам регистрирует вебхук и выполняет ваши кампании на вашей инфраструктуре.",
+  "YouTube": "YouTube",
+  "YouTube Connection": "Подключение YouTube",
+  "YouTube channels": "Каналы YouTube",
+  "Scheduled videos publish to these channels through Zernio.": "Запланированные видео публикуются в эти каналы через Zernio.",
+  "Connect a YouTube channel": "Подключить канал YouTube",
+  "Connect a YouTube channel through Zernio, then select it above.": "Подключите канал YouTube через Zernio и выберите его выше.",
+  "No YouTube channel is connected to this Zernio profile yet.": "К этому профилю Zernio пока не подключён ни один канал YouTube.",
+  "A YouTube post is one video. OpenReply publishes it with the title, visibility and category you set in the composer.": "Публикация в YouTube — это одно видео. OpenReply публикует его с названием, доступом и категорией, заданными в редакторе.",
+  "Disconnect YouTube? Scheduled videos for this channel will stop publishing.": "Отключить YouTube? Запланированные видео этого канала перестанут публиковаться.",
+  "Made for kids": "Для детей",
+  "Altered or synthetic content": "Изменённый или синтетический контент",
+  "Public": "Открыто",
+  "Unlisted": "По ссылке",
+  "Private": "Закрыто",
+  "YouTube may block views until this is set. Marking a video for kids turns off comments, notifications, personalized ads, end screens and cards for it.": "YouTube может блокировать просмотры, пока это не задано. Пометка «Для детей» отключает для видео комментарии, уведомления, персонализированную рекламу, конечные экраны и подсказки.",
+  "Use this when the video shows realistic content that was altered or generated. YouTube adds a disclosure label; videos created with PhotoGPT usually need it.": "Укажите это, если видео содержит реалистичный изменённый или сгенерированный контент. YouTube добавит метку раскрытия; видео, созданные в PhotoGPT, обычно требуют этого."
 }

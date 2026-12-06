@@ -17,11 +17,18 @@ interface SettingsData {
     id: string;
     username: string;
     platformUserId: string;
-    platform: "INSTAGRAM" | "THREADS";
+    platform: "INSTAGRAM" | "THREADS" | "YOUTUBE";
     tokenExpiresAt: string | null;
     webhookSubscribed: boolean;
   } | null;
   socialAccounts: Array<
+    AccountOption & {
+      provider?: "META" | "ZERNIO";
+      tokenExpiresAt: string | null;
+      webhookSubscribed: boolean;
+    }
+  >;
+  youtubeAccounts: Array<
     AccountOption & {
       provider?: "META" | "ZERNIO";
       tokenExpiresAt: string | null;
@@ -82,24 +89,31 @@ export default function SettingsPage() {
   }
 
   async function disconnectAccount(account: AccountOption) {
-    const isThreads = account.platform === "THREADS";
-    const question = isThreads
-      ? t("Disconnect Threads? Campaigns for this account will stop posting replies.")
-      : t("Disconnect Instagram? Campaigns for this account will stop sending DMs.");
+    const platform = account.platform ?? "INSTAGRAM";
+    const question =
+      platform === "THREADS"
+        ? t("Disconnect Threads? Campaigns for this account will stop posting replies.")
+        : platform === "YOUTUBE"
+          ? t("Disconnect YouTube? Scheduled videos for this channel will stop publishing.")
+          : t("Disconnect Instagram? Campaigns for this account will stop sending DMs.");
     if (!confirm(question)) {
       return;
     }
 
     setBusy(`disconnect:${account.id}`);
     await fetch(
-      isThreads ? "/api/threads/disconnect" : "/api/instagram/disconnect",
+      platform === "THREADS"
+        ? "/api/threads/disconnect"
+        : platform === "YOUTUBE"
+          ? "/api/youtube/disconnect"
+          : "/api/instagram/disconnect",
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(
-          isThreads
-            ? { socialAccountId: account.id }
-            : { instagramAccountId: account.id }
+          platform === "INSTAGRAM"
+            ? { instagramAccountId: account.id }
+            : { socialAccountId: account.id }
         ),
       }
     );
@@ -141,7 +155,8 @@ export default function SettingsPage() {
   }
 
   const accounts = data?.socialAccounts ?? [];
-  const instagramAccounts = accounts.filter((a) => a.platform !== "THREADS");
+  const youtubeAccounts = data?.youtubeAccounts ?? [];
+  const instagramAccounts = accounts.filter((a) => a.platform === "INSTAGRAM");
   const threadsAccounts = accounts.filter((a) => a.platform === "THREADS");
   // Connecting a Threads account straight from Meta needs a Threads app. A
   // Zernio-connected account needs neither that app nor any environment
@@ -348,6 +363,62 @@ export default function SettingsPage() {
         </div>
       </section>
 
+
+      <section className="panel rounded p-4 sm:p-6">
+        <h2 className="text-base font-semibold mb-6">{t("YouTube Connection")}</h2>
+
+        <div className="space-y-4">
+          <div className="flex items-center justify-between gap-3 py-3 border-b border-border">
+            <div>
+              <p className="text-sm font-medium text-foreground">{t("Status")}</p>
+              <p className="text-xs text-muted mt-0.5">
+                {t("Scheduled videos publish to these channels through Zernio.")}
+              </p>
+            </div>
+            <span
+              className={`px-3 py-1.5 rounded-full text-xs font-medium ${
+                youtubeAccounts.length > 0
+                  ? "bg-success/10 text-success"
+                  : "bg-warning/10 text-warning"
+              }`}
+            >
+              {youtubeAccounts.length > 0 ? t("Connected") : t("Not connected")}
+            </span>
+          </div>
+
+          <div className="space-y-3 py-3">
+            {youtubeAccounts.length === 0 && (
+              <p className="text-sm text-muted">
+                {t("Connect a YouTube channel through Zernio, then select it above.")}
+              </p>
+            )}
+            {youtubeAccounts.map((account) => (
+              <div
+                key={account.id}
+                className="flex flex-col gap-3 rounded border border-border bg-surface/70 p-4 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div>
+                  <p className="text-sm font-semibold text-foreground">
+                    @{account.username}
+                  </p>
+                  <p className="mt-1 text-xs text-muted">
+                    {t("Connected via Zernio")}
+                  </p>
+                </div>
+                <button
+                  onClick={() => disconnectAccount(account)}
+                  disabled={busy === `disconnect:${account.id}`}
+                  className="inline-flex items-center justify-center rounded border border-error/20 px-4 py-2 text-sm font-medium text-error transition-all hover:border-error/40 hover:bg-error/10 disabled:opacity-50"
+                >
+                  {busy === `disconnect:${account.id}`
+                    ? t("Disconnecting...")
+                    : t("Disconnect")}
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
 
       <section className="panel rounded p-4 sm:p-6">
         <h2 className="text-base font-semibold mb-6">{t("Team")}</h2>

@@ -13,6 +13,8 @@ export default function AccountAvatar({
   const [src, setSrc] = useState<string>();
   useEffect(() => {
     const controller = new AbortController();
+    // YouTube channels have no profile endpoint here, so they show the initial.
+    if (platform === "YOUTUBE") return;
     const path =
       platform === "INSTAGRAM"
         ? "/api/instagram/profile?instagramAccountId="

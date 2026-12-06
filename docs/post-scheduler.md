@@ -15,6 +15,24 @@ Choose **Save draft**, **Publish now** or **Schedule post**. The composer defaul
 
 OpenReply stores the supplied URL and passes it directly to the publishing provider. The composer detects JPEG, PNG and MP4 from the filename. For other links it checks the host’s Content-Type and prompts for a format only if detection is inconclusive. API callers can omit mimeType for recognized filenames. The file must meet the selected provider’s format and size requirements.
 
+### YouTube
+
+A YouTube destination publishes exactly one MP4 video per post. YouTube takes the title and the description separately, so the composer adds a title, a visibility (public, unlisted or private) and a category for each YouTube channel, plus two disclosures: **Made for kids** and **Altered or synthetic content**. OpenReply always sends `madeForKids` (false unless chosen) because YouTube may block views when it is never set, and sends `containsSyntheticMedia` only when chosen. PhotoGPT videos are generated, so mark them as altered or synthetic. An empty title uses the first line of the description. YouTube detects a Short from a vertical video of three minutes or less; there is no flag to set. The video thumbnail URL becomes the custom cover.
+
+YouTube has no DM inbox, so a YouTube destination cannot start a comment campaign and the composer hides that section. Connect a YouTube channel through Zernio in Settings, then select it. A public scheduled video is uploaded early as private and released by YouTube at the scheduled time. Custom thumbnails need a phone-verified channel; the video still publishes without one.
+
+```js
+targets: [{
+  socialAccountId: youtubeAccountId,
+  videoTitle: "Build a REST API from scratch",
+  videoVisibility: "public",
+  videoCategoryId: "27",
+  videoMadeForKids: false,
+  videoSyntheticMedia: true,
+  caption: "Full description text.",
+}]
+```
+
 For each MP4 in a new or edited post, enter a public HTTPS thumbnail image URL. API clients send it as `media[].thumbnailUrl`. The scheduler uses the image as the video poster and submits it as the cover for single-video Instagram Reels. For Threads and carousel items it is a scheduler preview. Previously scheduled videos can still publish with their original provider defaults. [Meta Reel container parameters](https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-user/media) · [Zernio Reel covers](https://docs.zernio.com/platforms/instagram)
 
 ## Execution and recovery

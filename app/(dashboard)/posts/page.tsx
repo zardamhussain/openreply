@@ -129,7 +129,7 @@ export default async function Posts({
           <input key={k} type="hidden" name={k} value={query[k] ?? ""} />
         ))}
         {[
-          ["platform", "Platform", ["INSTAGRAM", "THREADS"]],
+          ["platform", "Platform", ["INSTAGRAM", "THREADS", "YOUTUBE"]],
           ["status", "Publishing status", Object.values(PublishingStatus)],
           ["campaign", "Campaign status", Object.values(ActivationStatus)],
         ].map(([k, title, values]) => (
