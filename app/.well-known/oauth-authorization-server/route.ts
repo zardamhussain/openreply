@@ -1,5 +1,5 @@
 import { oauthIssuer } from "@/lib/integrations/oauth-metadata";
-import { SERVICE_SCOPES } from "@/lib/integrations/scopes";
+import { MCP_SCOPES } from "@/lib/integrations/scopes";
 
 export function GET() {
   const issuer = oauthIssuer();
@@ -12,7 +12,7 @@ export function GET() {
     grant_types_supported: ["authorization_code", "refresh_token"],
     code_challenge_methods_supported: ["S256"],
     token_endpoint_auth_methods_supported: ["none"],
-    scopes_supported: SERVICE_SCOPES,
+    scopes_supported: MCP_SCOPES,
     authorization_response_iss_parameter_supported: true,
   }, { headers: { "Access-Control-Allow-Origin": "*" } });
 }

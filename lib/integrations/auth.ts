@@ -1,12 +1,20 @@
 import { createHash, randomBytes } from "node:crypto";
 import Redis from "ioredis";
+import type { WorkspaceRole } from "@/app/generated/prisma/client";
 import { prisma } from "@/lib/db/client";
 import { ApiError } from "./http";
 
-import { SERVICE_SCOPES } from "./scopes";
-export { SERVICE_SCOPES } from "./scopes";
+import { MCP_SCOPES, SERVICE_SCOPES } from "./scopes";
+export { MCP_SCOPES, SERVICE_SCOPES } from "./scopes";
 export type ServiceScope = typeof SERVICE_SCOPES[number];
-export type ServiceContext = { workspaceId: string; keyId: string; scopes: string[] };
+export type McpScope = typeof MCP_SCOPES[number];
+export type ServiceContext = {
+  workspaceId: string;
+  keyId: string;
+  scopes: string[];
+  userId?: string;
+  role?: WorkspaceRole;
+};
 export const hashServiceToken = (token: string) => createHash("sha256").update(token).digest("hex");
 export const newServiceToken = () => `orp_${randomBytes(32).toString("base64url")}`;
 let redis: Redis | undefined;
@@ -25,7 +33,7 @@ async function limiter() {
   return redis;
 }
 
-export function requireScope(context: ServiceContext, scope: ServiceScope) {
+export function requireScope(context: ServiceContext, scope: McpScope) {
   if (!context.scopes.includes(scope)) throw new ApiError(`Missing scope: ${scope}`, 403);
 }
 

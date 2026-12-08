@@ -10,7 +10,7 @@ import {
   videoThumbnailUrl,
   validatePublicationContent,
 } from "@/lib/scheduler/media";
-import { PostError } from "./http";
+import { ApiError as PostError } from "@/lib/integrations/http";
 import { canEditPost } from "./editable";
 import { cancelRemotePublication } from "@/lib/scheduler/provider";
 import { postInclude } from "./query";
@@ -145,7 +145,7 @@ async function record(
   });
 }
 export async function savePost(
-  context: WorkspaceContext,
+  context: Pick<WorkspaceContext, "workspaceId" | "userId">,
   raw: unknown,
   id?: string,
 ) {
@@ -316,7 +316,7 @@ const actionSchema = z.object({
   idempotencyKey: z.string().uuid().optional(),
 });
 export async function actOnPost(
-  context: WorkspaceContext,
+  context: Pick<WorkspaceContext, "workspaceId" | "userId">,
   id: string,
   raw: unknown,
 ) {

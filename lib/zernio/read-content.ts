@@ -1,4 +1,5 @@
 import { zernioRequest } from "@/lib/zernio/client";
+import type { ZernioPlatform } from "@/lib/zernio/context";
 
 /**
  * Reading a Zernio-connected account's own content.
@@ -56,7 +57,7 @@ export async function getZernioAccountProfile({
 }: {
   apiKey: string;
   accountId: string;
-  platform: "instagram" | "threads";
+  platform: ZernioPlatform;
 }): Promise<{
   username: string;
   name: string | null;

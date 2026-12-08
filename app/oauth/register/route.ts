@@ -2,7 +2,13 @@ import { z } from "zod";
 import { prisma } from "@/lib/db/client";
 import { ApiError, readJson } from "@/lib/integrations/http";
 import { validRedirectUri } from "@/lib/integrations/oauth-metadata";
-import { SERVICE_SCOPES } from "@/lib/integrations/scopes";
+import { MCP_SCOPES } from "@/lib/integrations/scopes";
+
+const allowedScopes = new Set<string>(MCP_SCOPES);
+const validScopeString = (value: string) => {
+  const parts = value.split(" ");
+  return parts.length > 0 && parts.every(s => allowedScopes.has(s));
+};
 
 const metadata = z.object({
   redirect_uris: z.array(z.string().refine(validRedirectUri)).min(1).max(10),
@@ -11,7 +17,7 @@ const metadata = z.object({
   grant_types: z.array(z.enum(["authorization_code", "refresh_token"])).min(1).max(2)
     .refine(types => types.includes("authorization_code")).default(["authorization_code"]),
   response_types: z.tuple([z.literal("code")]).optional(),
-  scope: z.literal(SERVICE_SCOPES[0]).optional(),
+  scope: z.string().refine(validScopeString).optional(),
 });
 
 const headers = {
@@ -53,7 +59,7 @@ export async function POST(request: Request) {
       client_id: client.id, client_id_issued_at: Math.floor(client.createdAt.getTime() / 1000),
       client_name: client.name, redirect_uris: client.redirectUris,
       grant_types: client.grantTypes, response_types: ["code"],
-      token_endpoint_auth_method: "none", scope: SERVICE_SCOPES.join(" "),
+      token_endpoint_auth_method: "none", scope: input.scope ?? MCP_SCOPES.join(" "),
     }, { status: 201, headers });
   } catch (error) {
     if (error instanceof ApiError) return Response.json({ error: "invalid_client_metadata", error_description: error.message }, { status: error.status, headers });

@@ -13,12 +13,12 @@ export default function AccountAvatar({
   const [src, setSrc] = useState<string>();
   useEffect(() => {
     const controller = new AbortController();
-    // YouTube channels have no profile endpoint here, so they show the initial.
-    if (platform === "YOUTUBE") return;
     const path =
       platform === "INSTAGRAM"
         ? "/api/instagram/profile?instagramAccountId="
-        : "/api/threads/profile?socialAccountId=";
+        : platform === "YOUTUBE"
+          ? "/api/youtube/profile?socialAccountId="
+          : "/api/threads/profile?socialAccountId=";
     fetch(path + encodeURIComponent(id), { signal: controller.signal })
       .then(async (r) => {
         if (r.ok) {
@@ -34,8 +34,9 @@ export default function AccountAvatar({
       src={src}
       width={28}
       height={28}
-      className="inline-block rounded-full"
+      className="inline-block size-7 rounded-full object-cover"
       alt=""
+      onError={() => setSrc(undefined)}
     />
   ) : (
     <span

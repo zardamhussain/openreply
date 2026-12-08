@@ -2,7 +2,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ client: vi.fn(), context: vi.fn(), issue: vi.fn() }));
 vi.mock("@/lib/db/client", () => ({ prisma: { mcpOAuthClient: { findUnique: mocks.client } } }));
-vi.mock("@/lib/workspace-access", () => ({ getCurrentWorkspaceContext: mocks.context }));
+vi.mock("@/lib/workspace-access", () => ({
+  getCurrentWorkspaceContext: mocks.context,
+  canManageWorkspace: (role: string) => role === "OWNER" || role === "ADMIN",
+}));
 vi.mock("@/lib/integrations/oauth-tokens", () => ({ createAuthorizationCode: mocks.issue }));
 import { GET, POST } from "@/app/oauth/authorize/route";
 
@@ -112,5 +115,21 @@ describe("MCP browser consent", () => {
     const response = await GET(new Request(url));
     expect(new URL(response.headers.get("location")!).searchParams.get("error")).toBe(error);
     expect(mocks.issue).not.toHaveBeenCalled();
+  });
+
+  it("denies posts:write for members and allows it for admins", async () => {
+    const url = requestUrl();
+    url.searchParams.set("scope", "campaigns:read posts:read posts:write");
+    const denied = await GET(new Request(url));
+    expect(new URL(denied.headers.get("location")!).searchParams.get("error")).toBe("access_denied");
+
+    mocks.context.mockResolvedValue({ ...workspace, role: "ADMIN" });
+    const form = await consentForm(url);
+    form.set("decision", "allow");
+    const allowed = await post(url, form);
+    expect(new URL(allowed.headers.get("location")!).searchParams.get("code")).toBe("issued-code");
+    expect(mocks.issue).toHaveBeenCalledWith(expect.objectContaining({
+      scopes: ["campaigns:read", "posts:read", "posts:write"],
+    }));
   });
 });

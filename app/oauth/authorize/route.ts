@@ -3,8 +3,8 @@ import { prisma } from "@/lib/db/client";
 import { requireEnv } from "@/lib/env";
 import { mcpResource, oauthIssuer, redirectUriMatches } from "@/lib/integrations/oauth-metadata";
 import { createAuthorizationCode } from "@/lib/integrations/oauth-tokens";
-import { SERVICE_SCOPES } from "@/lib/integrations/scopes";
-import { getCurrentWorkspaceContext } from "@/lib/workspace-access";
+import { MCP_SCOPES } from "@/lib/integrations/scopes";
+import { canManageWorkspace, getCurrentWorkspaceContext } from "@/lib/workspace-access";
 
 const headers = {
   "Cache-Control": "no-store",
@@ -58,8 +58,11 @@ async function authorize(request: Request, submitting: boolean) {
   if (one("response_type") !== "code") return finish("error", "unsupported_response_type");
   const resource = one("resource");
   if (resource !== mcpResource() || !resource) return finish("error", "invalid_target");
-  const scopes = (one("scope") ?? SERVICE_SCOPES.join(" ")).split(" ");
-  if (scopes.some(s => !SERVICE_SCOPES.some(allowed => allowed === s))) return finish("error", "invalid_scope");
+  const rawScope = one("scope");
+  const requestedScopes = rawScope ? [...new Set(rawScope.split(" "))] : null;
+  if (requestedScopes && requestedScopes.some(s => !MCP_SCOPES.some(allowed => allowed === s))) {
+    return finish("error", "invalid_scope");
+  }
   const codeChallenge = one("code_challenge");
   if (!codeChallenge || !/^[A-Za-z0-9_-]{43}$/.test(codeChallenge) || one("code_challenge_method") !== "S256") {
     return finish("error", "invalid_request");
@@ -70,6 +73,10 @@ async function authorize(request: Request, submitting: boolean) {
     const login = new URL("/login", oauthIssuer());
     login.searchParams.set("callbackUrl", url.pathname + url.search);
     return redirect(login);
+  }
+  const scopes = requestedScopes ?? (canManageWorkspace(context.role) ? [...MCP_SCOPES] : ["campaigns:read", "posts:read"]);
+  if (scopes.includes("posts:write") && !canManageWorkspace(context.role)) {
+    return finish("error", "access_denied");
   }
   const { userId, workspaceId } = context;
   if (submitting) {
@@ -90,6 +97,11 @@ async function authorize(request: Request, submitting: boolean) {
 
   const expires = Date.now() + 10 * 60_000;
   const proof = consentProof(url.search, userId, workspaceId, expires);
+  const capabilities = [
+    scopes.includes("campaigns:read") ? "read campaigns and campaign statistics" : null,
+    scopes.includes("posts:read") ? "read connected accounts and scheduled posts" : null,
+    scopes.includes("posts:write") ? "create, schedule, publish, and cancel posts" : null,
+  ].filter(Boolean).join(", ");
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark"><title>Connect to OpenReply</title>
@@ -104,7 +116,7 @@ async function authorize(request: Request, submitting: boolean) {
 </style></head><body><main>
 <h1>Connect to OpenReply</h1>
 <p><strong>${escapeHtml(client.name)}</strong> is requesting access to the workspace <strong>${escapeHtml(context.workspace.name)}</strong> with your account.</p>
-<p>This app can read campaigns and campaign statistics (<code>${escapeHtml(scopes.join(" "))}</code>).</p>
+<p>This app can ${escapeHtml(capabilities)} (<code>${escapeHtml(scopes.join(" "))}</code>).</p>
 <p>After you decide, OpenReply will return you to <strong>${escapeHtml(callback.host)}</strong>.</p>
 <form method="post"><input type="hidden" name="expires" value="${expires}"><input type="hidden" name="proof" value="${proof}">
 <button name="decision" value="deny">Deny</button> <button name="decision" value="allow">Allow access</button>

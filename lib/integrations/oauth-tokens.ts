@@ -82,10 +82,19 @@ export async function exchangeTokens(form: URLSearchParams) {
 export async function authenticateMcpToken(request: Request): Promise<ServiceContext> {
   const bearer = request.headers.get("authorization")?.match(/^Bearer (orma_[A-Za-z0-9_-]{43})$/i)?.[1];
   if (!bearer) throw new ApiError("OAuth bearer token required", 401);
-  const token = await prisma.mcpOAuthToken.findUnique({ where: { accessHash: hash(bearer) }, include: { grant: true } });
+  const token = await prisma.mcpOAuthToken.findUnique({
+    where: { accessHash: hash(bearer) },
+    include: { grant: { include: { member: { select: { role: true } } } } },
+  });
   // The grant references the exact membership with ON DELETE CASCADE.
   if (!token || token.rotatedAt || token.accessExpiresAt <= new Date() || token.grant.revokedAt ||
       token.grant.resource !== mcpResource()) throw new ApiError("Invalid or expired access token", 401);
   await rateLimitIntegration(token.grantId);
-  return { workspaceId: token.grant.workspaceId, keyId: token.grantId, scopes: token.grant.scopes };
+  return {
+    workspaceId: token.grant.workspaceId,
+    keyId: token.grantId,
+    scopes: token.grant.scopes,
+    userId: token.grant.userId,
+    role: token.grant.member.role,
+  };
 }

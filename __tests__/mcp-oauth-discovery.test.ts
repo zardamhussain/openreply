@@ -30,7 +30,7 @@ describe("MCP OAuth discovery and registration", () => {
     expect(mcpResourceMetadataUrl()).toBe("https://reply.example/.well-known/oauth-protected-resource/api/mcp");
     const metadata = await resource().json();
     expect(await fallback().json()).toEqual(metadata);
-    expect(metadata).toMatchObject({ resource: "https://reply.example/api/mcp", authorization_servers: ["https://reply.example"], scopes_supported: ["campaigns:read"] });
+    expect(metadata).toMatchObject({ resource: "https://reply.example/api/mcp", authorization_servers: ["https://reply.example"], scopes_supported: ["campaigns:read", "posts:read", "posts:write"] });
     expect(await issuer().json()).toMatchObject({ issuer: "https://reply.example", registration_endpoint: "https://reply.example/oauth/register", code_challenge_methods_supported: ["S256"], token_endpoint_auth_methods_supported: ["none"] });
   });
 
@@ -43,7 +43,7 @@ describe("MCP OAuth discovery and registration", () => {
     expect(await response.json()).toEqual({
       client_id: "client", client_id_issued_at: 0, client_name: "Local tool",
       redirect_uris: [redirect], grant_types: ["authorization_code", "refresh_token"],
-      response_types: ["code"], scope: "campaigns:read", token_endpoint_auth_method: "none",
+      response_types: ["code"], scope: "campaigns:read posts:read posts:write", token_endpoint_auth_method: "none",
     });
   });
 

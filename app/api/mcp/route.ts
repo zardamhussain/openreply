@@ -1,13 +1,14 @@
 import { z } from "zod";
 import { mcpResourceMetadataUrl } from "@/lib/integrations/oauth-metadata";
 import { authenticateMcpToken } from "@/lib/integrations/oauth-tokens";
+import { MCP_SCOPES } from "@/lib/integrations/scopes";
 import { apiError, ApiError, checkOrigin, readJson } from "@/lib/integrations/http";
 import { callTool, listTools } from "@/lib/integrations/mcp";
 
 function mcpError(error: unknown) {
   const response = apiError(error);
   if (response.status === 401) {
-    response.headers.set("WWW-Authenticate", `Bearer resource_metadata="${mcpResourceMetadataUrl()}", scope="campaigns:read"`);
+    response.headers.set("WWW-Authenticate", `Bearer resource_metadata="${mcpResourceMetadataUrl()}", scope="${MCP_SCOPES.join(" ")}"`);
   }
   return response;
 }
@@ -38,7 +39,7 @@ export async function POST(request: Request) {
       const params = z.object({ protocolVersion: z.string(), capabilities: z.object({}).passthrough(), clientInfo: z.object({ name: z.string(), version: z.string() }).passthrough() }).safeParse(rpc.params);
       if (!params.success) return Response.json({ jsonrpc: "2.0", id: rpc.id, error: { code: -32602, message: "Invalid initialize parameters" } });
       result = { protocolVersion: versions.includes(params.data.protocolVersion) ? params.data.protocolVersion : versions.at(-1),
-        capabilities: { tools: { listChanged: false } }, serverInfo: { name: "openreply", version: "1.0.0" }, instructions: "Read-only and workspace-scoped. No tool can modify campaigns or send messages." };
+        capabilities: { tools: { listChanged: false } }, serverInfo: { name: "openreply", version: "1.0.0" }, instructions: "Workspace-scoped. Supports reading campaigns, listing connected accounts, and reading or scheduling posts when granted." };
     } else if (rpc.method === "ping") result = {};
     else if (rpc.method === "tools/list") result = { tools: listTools(context) };
     else if (rpc.method === "tools/call") {

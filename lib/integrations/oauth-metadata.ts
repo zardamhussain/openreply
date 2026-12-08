@@ -1,5 +1,5 @@
 import { getBaseUrl } from "@/lib/env";
-import { SERVICE_SCOPES } from "./scopes";
+import { MCP_SCOPES } from "./scopes";
 
 export function oauthIssuer() {
   return new URL(getBaseUrl()).origin;
@@ -18,7 +18,7 @@ export function protectedResourceMetadata() {
     resource: mcpResource(),
     authorization_servers: [oauthIssuer()],
     bearer_methods_supported: ["header"],
-    scopes_supported: SERVICE_SCOPES,
+    scopes_supported: MCP_SCOPES,
   }, { headers: { "Access-Control-Allow-Origin": "*" } });
 }
 

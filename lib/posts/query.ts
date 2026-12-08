@@ -6,7 +6,7 @@ import {
   SocialPlatform,
 } from "@/app/generated/prisma/client";
 import { prisma } from "@/lib/db/client";
-import { PostError } from "./http";
+import { ApiError as PostError } from "@/lib/integrations/http";
 
 export const accountFields = {
   id: true,
