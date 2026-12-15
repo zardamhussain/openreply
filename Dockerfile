@@ -1,8 +1,16 @@
-FROM oven/bun:1-debian AS build
+FROM oven/bun:1-debian AS deps
 WORKDIR /app
 
 COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile
+COPY prisma ./prisma
+COPY prisma.config.ts ./
+RUN bun run db:generate
+
+FROM deps AS build
+ARG BUILD_MAX_OLD_SPACE_SIZE=1536
+ENV NODE_OPTIONS="--max-old-space-size=${BUILD_MAX_OLD_SPACE_SIZE}" \
+    NEXT_TELEMETRY_DISABLED=1
 COPY . .
 RUN bun run build
 
@@ -11,15 +19,13 @@ WORKDIR /app
 ENV NODE_ENV=production
 RUN apt-get update && apt-get install -y --no-install-recommends wget ca-certificates \
     && rm -rf /var/lib/apt/lists/*
-COPY --from=build /app/node_modules ./node_modules
-COPY --from=build /app/app/generated ./app/generated
-COPY --from=build /app/lib ./lib
-COPY --from=build /app/worker ./worker
-COPY --from=build /app/prisma ./prisma
-COPY --from=build /app/scripts ./scripts
-COPY --from=build /app/prisma.config.ts ./prisma.config.ts
-COPY --from=build /app/tsconfig.json ./tsconfig.json
-COPY --from=build /app/package.json ./package.json
+COPY --from=deps /app/node_modules ./node_modules
+COPY --from=deps /app/app/generated ./app/generated
+COPY lib ./lib
+COPY worker ./worker
+COPY prisma ./prisma
+COPY scripts ./scripts
+COPY prisma.config.ts tsconfig.json package.json ./
 CMD ["bun", "worker/dm-worker.ts"]
 
 FROM oven/bun:1-debian AS web

@@ -1,14 +1,17 @@
 services:
   migrate:
+    image: openreply-worker:latest
     build:
       context: .
       target: worker
     env_file: .env
     command: ["bun", "run", "db:migrate"]
+    mem_limit: ${OPENREPLY_MIGRATE_MEM_LIMIT:-512m}
     networks:
       - shared
 
   web:
+    image: openreply-web:latest
     build:
       context: .
       target: web
@@ -19,10 +22,12 @@ services:
       migrate:
         condition: service_completed_successfully
     restart: unless-stopped
+    mem_limit: ${OPENREPLY_WEB_MEM_LIMIT:-512m}
     networks:
       - shared
 
   worker:
+    image: openreply-worker:latest
     build:
       context: .
       target: worker
@@ -31,10 +36,12 @@ services:
       migrate:
         condition: service_completed_successfully
     restart: unless-stopped
+    mem_limit: ${OPENREPLY_WORKER_MEM_LIMIT:-512m}
     networks:
       - shared
 
   cron:
+    image: openreply-worker:latest
     build:
       context: .
       target: worker
@@ -46,6 +53,7 @@ services:
       web:
         condition: service_started
     restart: unless-stopped
+    mem_limit: ${OPENREPLY_CRON_MEM_LIMIT:-128m}
     networks:
       - shared
 
