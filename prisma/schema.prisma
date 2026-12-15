@@ -291,6 +291,8 @@ model Automation {
   publicReplyMessages String[] @default([])
   isActive       Boolean @default(true)
   wholeWordMatch Boolean @default(true)
+  utmCampaign    String?
+  utmContent     String?
   reportShareSlug    String? @unique
   reportShareEnabled Boolean @default(true)
 

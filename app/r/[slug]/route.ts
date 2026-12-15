@@ -5,6 +5,7 @@ import {
   hashClickIp,
   parseRecipientToken,
 } from "@/lib/tracking/server";
+import { appendUtmParams } from "@/lib/tracking/utm";
 
 type RedirectRouteProps = {
   params: Promise<{ slug: string }>;
@@ -22,6 +23,14 @@ export async function GET(request: NextRequest, { params }: RedirectRouteProps) 
       automation: {
         select: {
           socialAccountId: true,
+          utmCampaign: true,
+          utmContent: true,
+          socialAccount: {
+            select: {
+              platform: true,
+              username: true,
+            },
+          },
         },
       },
     },
@@ -46,5 +55,12 @@ export async function GET(request: NextRequest, { params }: RedirectRouteProps) 
     },
   });
 
-  return NextResponse.redirect(trackedLink.destinationUrl, { status: 302 });
+  const redirectUrl = appendUtmParams(trackedLink.destinationUrl, {
+    platform: trackedLink.automation.socialAccount?.platform,
+    account: trackedLink.automation.socialAccount?.username,
+    utmCampaign: trackedLink.automation.utmCampaign,
+    utmContent: trackedLink.automation.utmContent,
+  });
+
+  return NextResponse.redirect(redirectUrl, { status: 302 });
 }

@@ -1,6 +1,16 @@
 import { z } from "zod";
+import { normalizeUtmValue } from "@/lib/tracking/utm";
 
 export const DEFAULT_THANK_YOU = "Btw just wanted to say thanks for following me, I appreciate the support 🙌";
+
+export const optionalUtmField = z
+  .string()
+  .max(200)
+  .optional()
+  .nullable()
+  .transform((value) =>
+    value === undefined ? undefined : normalizeUtmValue(value)
+  );
 
 const fields = z.object({
   name: z.string().min(1).max(100),
@@ -44,6 +54,8 @@ const fields = z.object({
     .optional()
     .nullable(),
   secondaryButtonLabel: z.string().max(20).optional().nullable(),
+  utmCampaign: optionalUtmField,
+  utmContent: optionalUtmField,
   isActive: z.boolean().optional().default(true),
   wholeWordMatch: z.boolean().optional().default(true),
 });

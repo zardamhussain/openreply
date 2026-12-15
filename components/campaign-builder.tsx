@@ -13,6 +13,7 @@
  */
 
 import { DEFAULT_THANK_YOU } from "@/lib/campaigns/config";
+import { appendUtmParams } from "@/lib/tracking/utm";
 import { useI18n } from "@/lib/i18n/provider";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -55,6 +56,8 @@ interface LoadedCampaign {
   publicReplyMessage: string | null;
   publicReplyMessages: string[];
   isActive: boolean;
+  utmCampaign?: string | null;
+  utmContent?: string | null;
   socialAccountId: string;
   trackedLinks?: { destinationUrl: string; label?: string | null }[];
 }
@@ -183,6 +186,8 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
   const [secondLinkOpen, setSecondLinkOpen] = useState(false);
   const [secondaryDestinationUrl, setSecondaryDestinationUrl] = useState("");
   const [secondaryButtonLabel, setSecondaryButtonLabel] = useState("Open link");
+  const [utmCampaign, setUtmCampaign] = useState("");
+  const [utmContent, setUtmContent] = useState("");
   const [requireFollow, setRequireFollow] = useState(false);
   const [followPromptMessage, setFollowPromptMessage] = useState("");
   const [followPromptButtonLabel, setFollowPromptButtonLabel] =
@@ -293,6 +298,8 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
         setSecondaryDestinationUrl(secondLink?.destinationUrl ?? "");
         setSecondaryButtonLabel(secondLink?.label ?? "Open link");
         setSecondLinkOpen(Boolean(secondLink?.destinationUrl));
+        setUtmCampaign(c.utmCampaign ?? "");
+        setUtmContent(c.utmContent ?? "");
         setRequireFollow(c.requireFollow ?? false);
         setFollowPromptMessage(c.followPromptMessage ?? "");
         setFollowPromptButtonLabel(
@@ -377,8 +384,23 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
   }, [mode]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
-  const username =
-    accounts.find((a) => a.id === selectedAccountId)?.username ?? "yourbrand";
+  const selectedAccount = accounts.find((a) => a.id === selectedAccountId);
+  const username = selectedAccount?.username ?? "yourbrand";
+  const resolvedPrimaryLinkPreview = useMemo(() => {
+    const raw = trackedDestinationUrl.trim();
+    if (!raw) return null;
+    try {
+      new URL(raw);
+    } catch {
+      return null;
+    }
+    return appendUtmParams(raw, {
+      platform: selectedAccount?.platform ?? "INSTAGRAM",
+      account: username,
+      utmCampaign,
+      utmContent,
+    });
+  }, [trackedDestinationUrl, selectedAccount?.platform, username, utmCampaign, utmContent]);
 
   function handlePostSelect(
     id: string,
@@ -452,6 +474,8 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
       secondaryButtonLabel: isThreads
         ? null
         : secondaryButtonLabel.trim() || "Open link",
+      utmCampaign: utmCampaign.trim() || null,
+      utmContent: utmContent.trim() || null,
       requireFollow: isThreads ? false : requireFollow,
       followPromptMessage:
         !isThreads && requireFollow ? followPromptMessage.trim() : "",
@@ -972,6 +996,38 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
                     {t("+ Add A Second Link")}
                   </button>
                 ))}
+                <div className="space-y-2 border-t border-border pt-2">
+                  <p className="text-xs font-medium text-muted">
+                    UTM tags
+                  </p>
+                  <input
+                    value={utmCampaign}
+                    onChange={(e) =>
+                      setUtmCampaign(
+                        e.target.value.toLowerCase().replace(/\s+/g, "_")
+                      )
+                    }
+                    placeholder="utm_campaign (e.g. christmas_bad_santa)"
+                    maxLength={200}
+                    className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground placeholder:text-zinc-500 focus:border-accent/40 focus:outline-none"
+                  />
+                  <input
+                    value={utmContent}
+                    onChange={(e) =>
+                      setUtmContent(
+                        e.target.value.toLowerCase().replace(/\s+/g, "_")
+                      )
+                    }
+                    placeholder="utm_content (optional, e.g. content_version)"
+                    maxLength={200}
+                    className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground placeholder:text-zinc-500 focus:border-accent/40 focus:outline-none"
+                  />
+                  {resolvedPrimaryLinkPreview && (
+                    <p className="break-all rounded border border-border/70 bg-surface px-2.5 py-1.5 font-mono text-[11px] text-muted">
+                      {resolvedPrimaryLinkPreview}
+                    </p>
+                  )}
+                </div>
               </div>
             ) : (
               <button

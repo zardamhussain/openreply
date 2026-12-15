@@ -84,6 +84,14 @@ export function CommentAutomation({ platform, value, onChange }: Props) {
       </>}
       {textField("dmMessage", instagram ? "Private DM message" : "Public reply", true)}
       {textField("trackedDestinationUrl", "Tracked link (optional)")}
+      <label className="block text-sm">UTM campaign (optional)<input className={inputClass}
+        value={String(value.utmCampaign ?? "")}
+        placeholder="christmas_bad_santa"
+        onChange={event => update({ utmCampaign: event.target.value.toLowerCase().replace(/\s+/g, "_") })}/></label>
+      <label className="block text-sm">UTM content (optional)<input className={inputClass}
+        value={String(value.utmContent ?? "")}
+        placeholder="content_version"
+        onChange={event => update({ utmContent: event.target.value.toLowerCase().replace(/\s+/g, "_") })}/></label>
       {instagram && <>
         {textField("linkButtonLabel", "Link button label")}
         {textField("secondaryDestinationUrl", "Second link (optional)")}

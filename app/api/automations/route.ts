@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { copyCampaignConfig, createAutomationSchema } from "@/lib/campaigns/config";
+import {
+  copyCampaignConfig,
+  createAutomationSchema,
+  optionalUtmField,
+} from "@/lib/campaigns/config";
 import { createCampaign } from "@/lib/campaigns/create";
 import { z } from "zod";
 import { getCurrentWorkspaceId } from "@/lib/auth";
@@ -11,6 +15,7 @@ import {
   normalizeTopKeywords,
 } from "@/lib/tracking/analytics";
 import { buildTrackedUrl } from "@/lib/tracking/message";
+import { appendUtmParams } from "@/lib/tracking/utm";
 import { TRACKED_LINK_ORDER } from "@/lib/tracking/link-order";
 import {
   syncCampaignLinks,
@@ -65,6 +70,8 @@ const updateAutomationSchema = z.object({
     .optional()
     .nullable(),
   secondaryButtonLabel: z.string().max(20).optional().nullable(),
+  utmCampaign: optionalUtmField,
+  utmContent: optionalUtmField,
 });
 
 export async function GET(request: NextRequest) {
@@ -229,6 +236,12 @@ export async function GET(request: NextRequest) {
         trackedLinks: automation.trackedLinks.map((link) => ({
           ...link,
           trackedUrl: buildTrackedUrl(link.slug),
+          resolvedDestinationUrl: appendUtmParams(link.destinationUrl, {
+            platform: automation.socialAccount.platform,
+            account: automation.socialAccount.username,
+            utmCampaign: automation.utmCampaign,
+            utmContent: automation.utmContent,
+          }),
         })),
         reportUrl: automation.reportShareSlug
           ? buildReportUrl(automation.reportShareSlug)

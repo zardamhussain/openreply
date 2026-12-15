@@ -39,10 +39,13 @@ interface Campaign {
   publicReplyMessage: string | null;
   publicReplyMessages: string[];
   isActive: boolean;
+  utmCampaign?: string | null;
+  utmContent?: string | null;
   socialAccountId: string;
-  socialAccount: { username: string; platform: "INSTAGRAM" | "THREADS" };
+  socialAccount: { username: string; platform: "INSTAGRAM" | "THREADS" | "YOUTUBE" };
   trackedLinks?: {
     destinationUrl: string;
+    resolvedDestinationUrl?: string;
     label?: string | null;
     trackedUrl?: string;
   }[];
@@ -278,7 +281,9 @@ export default function CampaignDetailPage() {
                   </div>
                   <p className="text-xs text-muted">
                     {link.label ? `${link.label} · ` : ""}{t("redirects to")}{" "}
-                    <span className="break-all">{link.destinationUrl}</span>
+                    <span className="break-all">
+                      {link.resolvedDestinationUrl ?? link.destinationUrl}
+                    </span>
                   </p>
                 </div>
               ))}

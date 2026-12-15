@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db/client";
 import { getWorkspaceInstagramAccount } from "@/lib/instagram-accounts";
 import { generateReportShareSlug } from "@/lib/reports/share";
 import { generateTrackedLinkSlug } from "@/lib/tracking/server";
+import { normalizeUtmValue } from "@/lib/tracking/utm";
 import {
   canManageWorkspace,
   getCurrentWorkspaceContext,
@@ -18,6 +19,8 @@ const campaignSchema = z.object({
   goal: z.string().max(120).optional().nullable(),
   publicReplyMessage: z.string().max(1000).optional().nullable(),
   trackedUrl: z.string().optional().nullable(),
+  utmCampaign: z.string().max(200).optional().nullable(),
+  utmContent: z.string().max(200).optional().nullable(),
   wholeWordMatch: z.boolean().optional().default(true),
   isActive: z.boolean().optional().default(true),
 });
@@ -100,6 +103,8 @@ export async function POST(request: NextRequest) {
         publicReplyMessage: publicReply ? publicReply.slice(0, 1000) : null,
         isActive: campaign.isActive,
         wholeWordMatch: campaign.wholeWordMatch,
+        utmCampaign: normalizeUtmValue(campaign.utmCampaign),
+        utmContent: normalizeUtmValue(campaign.utmContent),
         workspaceId: context.workspaceId,
         socialAccountId: account.id,
         reportShareSlug: generateReportShareSlug(),

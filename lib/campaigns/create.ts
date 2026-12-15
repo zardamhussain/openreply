@@ -75,6 +75,8 @@ export function createCampaign(
         : null,
       isActive: data.isActive,
       wholeWordMatch: data.wholeWordMatch,
+      utmCampaign: data.utmCampaign ?? null,
+      utmContent: data.utmContent ?? null,
       workspaceId,
       socialAccountId,
       reportShareSlug: generateReportShareSlug(),

@@ -107,4 +107,67 @@ describe("tracked link redirect route", () => {
     expect(response.headers.get("location")).toBe("https://manychat-alternative.com/");
     expect(mockPrisma.linkClick.create).not.toHaveBeenCalled();
   });
+
+  it("appends UTM parameters on web redirects using the social account and campaign tags", async () => {
+    mockPrisma.trackedLink.findUnique.mockResolvedValue({
+      id: "link_utm_web",
+      workspaceId: "workspace_123",
+      automationId: "automation_123",
+      destinationUrl: "https://photogptai.com/",
+      automation: {
+        socialAccountId: "instagram_account_123",
+        utmCampaign: "Christmas Bad Santa",
+        utmContent: "Content Version",
+        socialAccount: {
+          platform: "INSTAGRAM",
+          username: "photogpt_official",
+        },
+      },
+    });
+    mockPrisma.linkClick.create.mockResolvedValue({});
+
+    const response = await GET(
+      new Request("https://openreply.outblogai.com/r/utmweb") as Parameters<
+        typeof GET
+      >[0],
+      { params: Promise.resolve({ slug: "utmweb" }) }
+    );
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe(
+      "https://photogptai.com/?utm_source=instagram_photogpt_official&utm_medium=open_reply&utm_campaign=christmas_bad_santa&utm_content=content_version"
+    );
+  });
+
+  it("encodes UTM parameters inside the referrer query param for Play Store redirects", async () => {
+    mockPrisma.trackedLink.findUnique.mockResolvedValue({
+      id: "link_utm_play",
+      workspaceId: "workspace_123",
+      automationId: "automation_123",
+      destinationUrl:
+        "https://play.google.com/store/apps/details?id=com.taic.photogptai",
+      automation: {
+        socialAccountId: "instagram_account_123",
+        utmCampaign: "christmas_bad_santa",
+        utmContent: null,
+        socialAccount: {
+          platform: "INSTAGRAM",
+          username: "photogpt_official",
+        },
+      },
+    });
+    mockPrisma.linkClick.create.mockResolvedValue({});
+
+    const response = await GET(
+      new Request("https://openreply.outblogai.com/r/utmplay") as Parameters<
+        typeof GET
+      >[0],
+      { params: Promise.resolve({ slug: "utmplay" }) }
+    );
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe(
+      "https://play.google.com/store/apps/details?id=com.taic.photogptai&referrer=utm_source%3Dinstagram_photogpt_official%26utm_medium%3Dopen_reply%26utm_campaign%3Dchristmas_bad_santa"
+    );
+  });
 });
