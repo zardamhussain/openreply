@@ -9,6 +9,7 @@ import {
   mediaTypeFromUrl,
   videoThumbnailUrl,
   validatePublicationContent,
+  normalizeInstagramCollaborators,
 } from "@/lib/scheduler/media";
 import { ApiError as PostError } from "@/lib/integrations/http";
 import { canEditPost } from "./editable";
@@ -53,6 +54,7 @@ const bodySchema = z.object({
         videoCategoryId: z.string().max(4).nullable().optional(),
         videoMadeForKids: z.boolean().nullable().optional(),
         videoSyntheticMedia: z.boolean().nullable().optional(),
+        collaborators: z.array(z.string().max(64)).max(10).nullable().optional(),
         campaignConfig: z.unknown().nullable().optional(),
       }),
     )
@@ -225,6 +227,22 @@ export async function savePost(
             );
           }
         }
+        let collaborators: string[];
+        try {
+          collaborators = normalizeInstagramCollaborators(target.collaborators);
+        } catch (error) {
+          throw new PostError(
+            error instanceof Error ? error.message : "Invalid collaborators.",
+          );
+        }
+        if (collaborators.length > 0 && account.platform !== "INSTAGRAM")
+          throw new PostError(
+            "Collaborators are supported on Instagram posts only.",
+          );
+        if (collaborators.includes(account.username.toLowerCase()))
+          throw new PostError(
+            "Cannot invite the publishing account as a collaborator.",
+          );
         // YouTube has no comment inbox in OpenReply, so it cannot start a campaign.
         if (target.campaignConfig != null && account.platform === "YOUTUBE")
           throw new PostError(
@@ -244,6 +262,7 @@ export async function savePost(
           videoCategoryId: target.videoCategoryId ?? null,
           videoMadeForKids: target.videoMadeForKids ?? null,
           videoSyntheticMedia: target.videoSyntheticMedia ?? null,
+          collaborators,
           status:
             input.intent === "draft"
               ? ("DRAFT" as const)
@@ -379,6 +398,7 @@ export async function actOnPost(
                 videoCategoryId: t.videoCategoryId,
                 videoMadeForKids: t.videoMadeForKids,
                 videoSyntheticMedia: t.videoSyntheticMedia,
+                collaborators: t.collaborators,
                 campaignConfig: t.campaignConfig ?? Prisma.DbNull,
                 campaignStatus: t.campaignConfig ? "PENDING" : "NOT_CONFIGURED",
                 status: "DRAFT",

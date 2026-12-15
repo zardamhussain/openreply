@@ -7,6 +7,7 @@ import {
   publicMediaUrl,
   mediaTypeFromUrl,
   videoThumbnailUrl,
+  INSTAGRAM_COLLABORATORS_LIMIT,
   YOUTUBE_CATEGORIES,
   YOUTUBE_DESCRIPTION_LIMIT,
   YOUTUBE_TITLE_LIMIT,
@@ -41,6 +42,7 @@ type Target = {
   videoCategoryId?: string | null;
   videoMadeForKids?: boolean | null;
   videoSyntheticMedia?: boolean | null;
+  collaborators?: string[];
   campaignConfig?: PendingCampaignInput | null;
 };
 type Existing = {
@@ -58,6 +60,7 @@ type Existing = {
     videoCategoryId: string | null;
     videoMadeForKids: boolean | null;
     videoSyntheticMedia: boolean | null;
+    collaborators: string[];
     campaignConfig: unknown;
   }[];
 };
@@ -462,6 +465,43 @@ export default function PostComposer({
                 </p>
               </>
             )}
+            {a.platform === "INSTAGRAM" && (
+              <div className="space-y-2">
+                <label className="block text-sm">
+                  Collaborators (optional, max {INSTAGRAM_COLLABORATORS_LIMIT})
+                  <input
+                    className={field + " mt-1 block w-full"}
+                    placeholder="e.g. partner_brand, creator_two"
+                    value={(t.collaborators ?? []).join(", ")}
+                    onChange={(e) =>
+                      patch(a.id, {
+                        collaborators: e.target.value
+                          .split(",")
+                          .map((entry) => entry.replace(/^@+/, "")),
+                      })
+                    }
+                    onBlur={() =>
+                      patch(a.id, {
+                        collaborators: Array.from(
+                          new Set(
+                            (t.collaborators ?? [])
+                              .map((entry) =>
+                                entry.trim().replace(/^@+/, "").toLowerCase(),
+                              )
+                              .filter(Boolean),
+                          ),
+                        ).slice(0, INSTAGRAM_COLLABORATORS_LIMIT),
+                      })
+                    }
+                  />
+                </label>
+                <p className="text-xs text-muted">
+                  Comma-separated Instagram usernames. Each invited account must
+                  accept the collab invite in Instagram for the post to appear
+                  on their profile.
+                </p>
+              </div>
+            )}
             <label>
               <input
                 type="checkbox"
@@ -489,7 +529,18 @@ export default function PostComposer({
             <details>
               <summary>Illustrative {platformLabel(a.platform)} preview</summary>
               <article className="my-3 max-w-sm space-y-2 rounded border border-border p-4">
-                <strong>@{a.username}</strong>
+                <strong>
+                  @{a.username}
+                  {a.platform === "INSTAGRAM" &&
+                  (t.collaborators ?? []).some((u) => u.trim())
+                    ? " and " +
+                      (t.collaborators ?? [])
+                        .map((u) => u.trim().replace(/^@+/, ""))
+                        .filter(Boolean)
+                        .map((u) => "@" + u)
+                        .join(", ")
+                    : ""}
+                </strong>
                 {youtube && media[0] && <MediaPreview asset={media[0]} />}
                 {youtube && (
                   <p className="font-medium">

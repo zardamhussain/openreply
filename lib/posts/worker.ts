@@ -212,6 +212,7 @@ export async function processPostJob(task: PostTask, job: PostJob) {
       media: post.media,
       operationId: `${target.id}-${job.revision}-${target.publicationGeneration}`,
       scheduledAt: post.scheduledAt,
+      collaborators: target.collaborators,
       video: {
         title: target.videoTitle,
         visibility: target.videoVisibility,

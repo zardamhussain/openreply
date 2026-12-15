@@ -19,6 +19,8 @@ export type PublicationInput = Connection & {
   media: { url: string; mimeType: string; thumbnailUrl?: string | null }[];
   operationId: string;
   scheduledAt?: Date | null;
+  /** Instagram only: up to 3 collaborator usernames (without leading @). */
+  collaborators?: string[];
   /** YouTube only. The description is `caption`. */
   video?: {
     title?: string | null;
@@ -210,6 +212,9 @@ export async function preparePublication(
     params = { media_type: "CAROUSEL", children: children.join(",") };
   } else params = mediaParams(input, urls, 0, false);
   if (input.caption) params[ig ? "caption" : "text"] = input.caption;
+  if (ig && input.collaborators?.length) {
+    params.collaborators = JSON.stringify(input.collaborators);
+  }
   return make(params);
 }
 export async function checkPreparation(
@@ -312,7 +317,13 @@ export async function publishPrepared(
                       : {}),
                   },
                 }
-              : {}),
+              : input.platform === "INSTAGRAM" && input.collaborators?.length
+                ? {
+                    platformSpecificData: {
+                      collaborators: input.collaborators,
+                    },
+                  }
+                : {}),
           },
         ],
         ...(input.scheduledAt && input.scheduledAt.getTime() > Date.now()

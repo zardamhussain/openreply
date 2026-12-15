@@ -606,6 +606,8 @@ model ScheduledPostTarget {
   videoMadeForKids      Boolean?
   /// YouTube only: discloses that the video contains realistic synthetic media.
   videoSyntheticMedia   Boolean?
+  /// Instagram only: up to 3 collaborator usernames invited to co-author the post.
+  collaborators         String[]         @default([])
   status                PublishingStatus @default(DRAFT)
   providerPostId        String?
   containerId           String?

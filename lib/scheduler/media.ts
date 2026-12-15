@@ -2,6 +2,40 @@ export type PublicationPlatform = "INSTAGRAM" | "THREADS" | "YOUTUBE";
 
 export const YOUTUBE_TITLE_LIMIT = 100;
 export const YOUTUBE_DESCRIPTION_LIMIT = 5000;
+export const INSTAGRAM_COLLABORATORS_LIMIT = 3;
+
+const INSTAGRAM_USERNAME_PATTERN = /^[a-z0-9._]{1,30}$/;
+
+/**
+ * Normalize and validate Instagram collaborator usernames.
+ * Strips leading `@`, lowercases, deduplicates, and enforces Instagram's limit of 3.
+ */
+export function normalizeInstagramCollaborators(
+  raw: readonly string[] | null | undefined,
+): string[] {
+  if (!raw?.length) return [];
+  const unique: string[] = [];
+  const seen = new Set<string>();
+  for (const entry of raw) {
+    const username = entry.trim().replace(/^@+/, "").toLowerCase();
+    if (!username) continue;
+    if (!INSTAGRAM_USERNAME_PATTERN.test(username)) {
+      throw new Error(
+        `Invalid Instagram collaborator username "${entry.trim()}". Use letters, numbers, periods, or underscores (max 30 chars).`,
+      );
+    }
+    if (!seen.has(username)) {
+      seen.add(username);
+      unique.push(username);
+    }
+  }
+  if (unique.length > INSTAGRAM_COLLABORATORS_LIMIT) {
+    throw new Error(
+      `Instagram supports up to ${INSTAGRAM_COLLABORATORS_LIMIT} collaborators per post.`,
+    );
+  }
+  return unique;
+}
 
 export type YoutubeVisibility = "public" | "unlisted" | "private";
 

@@ -35,6 +35,12 @@ const targetItemSchema = {
     videoCategoryId: { type: ["string", "null"], description: "YouTube category ID, e.g. '22' or '27'." },
     videoMadeForKids: { type: ["boolean", "null"] },
     videoSyntheticMedia: { type: ["boolean", "null"], description: "Mark true for AI-generated or synthetic videos." },
+    collaborators: {
+      type: ["array", "null"],
+      items: { type: "string" },
+      maxItems: 3,
+      description: "Instagram only: up to 3 collaborator usernames (with or without leading @).",
+    },
     campaignConfig: { description: "Optional comment automation config (Instagram and Threads only; null for YouTube)." },
   },
   required: ["socialAccountId"],

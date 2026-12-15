@@ -171,4 +171,40 @@ describe("MCP post scheduling tools", () => {
       { action: "cancel", revision: 2 },
     );
   });
+
+  it("exposes and forwards Instagram collaborators on create_post and update_post", async () => {
+    const tools = listTools(adminContext);
+    for (const toolName of ["create_post", "update_post"]) {
+      const schema = tools.find((t) => t.name === toolName)?.inputSchema as {
+        properties: {
+          targets: { items: { properties: Record<string, unknown> } };
+        };
+      };
+      expect(schema.properties.targets.items.properties.collaborators).toEqual(
+        expect.objectContaining({
+          type: ["array", "null"],
+          maxItems: 3,
+        }),
+      );
+    }
+
+    mocks.savePost.mockResolvedValue({ id: "post-collab", revision: 1 });
+    await callTool(adminContext, "create_post", {
+      intent: "publish",
+      caption: "Collab post",
+      media: [{ url: "https://cdn.example.com/photo.jpg", mimeType: "image/jpeg" }],
+      targets: [
+        {
+          socialAccountId: "ig-1",
+          collaborators: ["partner_brand", "creator_two"],
+        },
+      ],
+    });
+    expect(mocks.savePost.mock.calls[0][1].targets).toEqual([
+      {
+        socialAccountId: "ig-1",
+        collaborators: ["partner_brand", "creator_two"],
+      },
+    ]);
+  });
 });

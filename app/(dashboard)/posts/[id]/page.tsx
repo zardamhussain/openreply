@@ -100,6 +100,11 @@ export default async function PostDetails({
               ].join(" · ")}
             </p>
           )}
+          {t.collaborators.length > 0 && (
+            <p className="text-sm text-muted">
+              Collaborators · {t.collaborators.map((u) => "@" + u).join(", ")}
+            </p>
+          )}
           {t.caption != null && (
             <p className="whitespace-pre-wrap">{t.caption}</p>
           )}
