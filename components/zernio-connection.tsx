@@ -21,6 +21,7 @@ export type ConnectionData = {
   accounts: ZernioAccount[];
   threadsAccounts: ZernioAccount[];
   youtubeAccounts: ZernioAccount[];
+  error?: string | null;
 };
 
 type ConnectionList = { configured: boolean; connections: ConnectionData[] };
@@ -176,9 +177,11 @@ export function ZernioConnectionCard({
   return (
     <div
       className={`rounded-xl border transition-colors ${
-        !connection.webhookReady
-          ? "border-warning/40 bg-warning/5"
-          : "border-border bg-surface/30"
+        connection.error
+          ? "border-error/40 bg-error/5"
+          : !connection.webhookReady
+            ? "border-warning/40 bg-warning/5"
+            : "border-border bg-surface/30"
       }`}
     >
       {/* Compact scannable header */}
@@ -198,16 +201,26 @@ export function ZernioConnectionCard({
             )}
             <span
               className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
-                connection.webhookReady
-                  ? "bg-success/15 text-success"
-                  : "bg-warning/15 text-warning"
+                connection.error
+                  ? "bg-error/15 text-error"
+                  : connection.webhookReady
+                    ? "bg-success/15 text-success"
+                    : "bg-warning/15 text-warning"
               }`}
             >
-              {connection.webhookReady ? t("Webhook ready") : t("Setup needed")}
+              {connection.error
+                ? "Connection error"
+                : connection.webhookReady
+                  ? t("Webhook ready")
+                  : t("Setup needed")}
             </span>
           </div>
 
-          {connectedAccounts.length > 0 ? (
+          {connection.error ? (
+            <p className="text-xs text-error">
+              {connection.error} — check or remove this key in Manage.
+            </p>
+          ) : connectedAccounts.length > 0 ? (
             <div className="flex flex-wrap gap-1.5">
               {connectedAccounts.map((a) => (
                 <span

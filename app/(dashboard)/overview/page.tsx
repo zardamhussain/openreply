@@ -38,6 +38,9 @@ const COUNT_OPTIONS = [
 export default function OverviewPage() {
   const { t, locale } = useI18n();
   const [data, setData] = useState<OverviewResponse | null>(null);
+  const [fallbackAccounts, setFallbackAccounts] = useState<
+    OverviewResponse["accounts"]
+  >([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedAccountId, setSelectedAccountId] = useState("all");
@@ -46,7 +49,7 @@ export default function OverviewPage() {
   useEffect(() => {
     const params = new URLSearchParams();
     if (selectedAccountId !== "all") {
-      params.set("socialAccountId", selectedAccountId);
+      params.set("instagramAccountId", selectedAccountId);
     }
     params.set("count", count);
 
@@ -55,8 +58,10 @@ export default function OverviewPage() {
       .then((res) => {
         if (res.success) {
           setData(res.data);
+          setFallbackAccounts(res.data.accounts ?? []);
           setError(null);
         } else {
+          if (Array.isArray(res.accounts)) setFallbackAccounts(res.accounts);
           setError(res.error ?? "Failed to load overview");
         }
       })
@@ -88,17 +93,35 @@ export default function OverviewPage() {
   }
 
   if (error) {
+    const availableAccounts = data?.accounts ?? fallbackAccounts;
     return (
-      <div className="panel rounded p-8 text-center">
-        <p className="text-sm text-error">{error === "Failed to load overview" ? t("Failed to load overview") : error}</p>
-        {error.includes("connect") && (
-          <a
-            href="/api/instagram/connect"
-            className="mt-4 inline-block text-sm text-accent hover:underline"
-          >
-            {t("Connect Instagram")}
-          </a>
+      <div className="space-y-6">
+        {availableAccounts.length > 1 && (
+          <div className="flex justify-end">
+            <AccountSelect
+              accounts={availableAccounts.map((a) => ({
+                id: a.id,
+                username: a.username,
+                platformUserId: a.platformUserId,
+              }))}
+              value={selectedAccountId}
+              onChange={handleAccountChange}
+            />
+          </div>
         )}
+        <div className="panel rounded p-8 text-center">
+          <p className="text-sm text-error">
+            {error === "Failed to load overview" ? t("Failed to load overview") : error}
+          </p>
+          {error.includes("connect") && (
+            <a
+              href="/api/instagram/connect"
+              className="mt-4 inline-block text-sm text-accent hover:underline"
+            >
+              {t("Connect Instagram")}
+            </a>
+          )}
+        </div>
       </div>
     );
   }

@@ -6,6 +6,7 @@ import {
   getAllUserMedia,
   getMediaInsights,
   PermissionError,
+  TokenExpiredError,
   type InstagramMedia,
 } from "@/lib/instagram/provider";
 import { createInstagramContext } from "@/lib/instagram/provider";
@@ -104,9 +105,12 @@ export async function GET(request: NextRequest) {
     );
   }
 
+  const requestedAccountId =
+    request.nextUrl.searchParams.get("instagramAccountId") ??
+    request.nextUrl.searchParams.get("socialAccountId");
   const account = await getWorkspaceInstagramAccount(
     workspaceId,
-    request.nextUrl.searchParams.get("instagramAccountId")
+    requestedAccountId
   );
 
   if (!account) {
@@ -119,6 +123,12 @@ export async function GET(request: NextRequest) {
       { status: 400 }
     );
   }
+
+  const accounts = await prisma.socialAccount.findMany({
+    where: { workspaceId, platform: "INSTAGRAM" },
+    orderBy: { connectedAt: "desc" },
+    select: { id: true, username: true, platformUserId: true },
+  });
 
   try {
     const accessToken = await createInstagramContext(account);
@@ -149,27 +159,46 @@ export async function GET(request: NextRequest) {
     let insightsAvailable = false;
     let permissionDenied = false;
 
-    const insights = await mapWithConcurrency(
-      media,
-      INSIGHTS_CONCURRENCY,
-      async (m) => {
-        const metrics = isVideoLike(m)
-          ? ["views", "reach", "saved", "shares", "total_interactions"]
-          : ["reach", "saved", "shares", "total_interactions"];
-        try {
-          const data = await getMediaInsights({
-            context: accessToken,
-            mediaId: m.id,
-            metrics: metrics,
-          });
-          insightsAvailable = true;
-          return data;
-        } catch (err) {
-          if (err instanceof PermissionError) permissionDenied = true;
-          return null;
-        }
+    const fetchInsight = async (m: InstagramMedia) => {
+      const metrics = isVideoLike(m)
+        ? ["views", "reach", "saved", "shares", "total_interactions"]
+        : ["reach", "saved", "shares", "total_interactions"];
+      try {
+        const data = await getMediaInsights({
+          context: accessToken,
+          mediaId: m.id,
+          metrics,
+        });
+        insightsAvailable = true;
+        return data;
+      } catch (err) {
+        if (err instanceof PermissionError) permissionDenied = true;
+        return null;
       }
-    );
+    };
+
+    let insights: Awaited<ReturnType<typeof fetchInsight>>[];
+    if (account.provider === "ZERNIO" && media.length > 1) {
+      // Probe one post first: without the Zernio Analytics add-on every
+      // per-post insights request fails, so avoid fanning out 25 wasted calls.
+      const first = await fetchInsight(media[0]);
+      insights = first
+        ? [
+            first,
+            ...(await mapWithConcurrency(
+              media.slice(1),
+              INSIGHTS_CONCURRENCY,
+              (m) => fetchInsight(m)
+            )),
+          ]
+        : media.map(() => null);
+    } else {
+      insights = await mapWithConcurrency(
+        media,
+        INSIGHTS_CONCURRENCY,
+        (m) => fetchInsight(m)
+      );
+    }
 
     const posts: OverviewPost[] = media.map((m, i) => {
       const ins = insights[i];
@@ -216,12 +245,6 @@ export async function GET(request: NextRequest) {
       }
     );
 
-    const accounts = await prisma.socialAccount.findMany({
-      where: { workspaceId, platform: "INSTAGRAM" },
-      orderBy: { connectedAt: "desc" },
-      select: { id: true, username: true, platformUserId: true },
-    });
-
     // Followers is a point-in-time figure and deliberately not part of
     // `totals`, which sums over the selected posts. A failure here must not
     // take down the rest of the overview.
@@ -263,9 +286,18 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ success: true, data });
   } catch (err) {
     console.error("[Instagram Overview] Error:", err);
+    const errorMessage =
+      err instanceof TokenExpiredError
+        ? `@${account.username} session expired. Reconnect it in Settings or switch accounts.`
+        : "Failed to load Instagram overview";
     return NextResponse.json(
-      { success: false, error: "Failed to load Instagram overview" },
-      { status: 500 }
+      {
+        success: false,
+        error: errorMessage,
+        account: { id: account.id, username: account.username },
+        accounts,
+      },
+      { status: err instanceof TokenExpiredError ? 401 : 500 }
     );
   }
 }

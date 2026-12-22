@@ -34,30 +34,44 @@ export const GET = withZernioManagement(async ({ workspaceId }) => {
   });
 
   const data = await Promise.all(connections.map(async (connection) => {
-    const apiKey = decryptToken(connection.apiKey);
-    const [profiles, accounts, threadsAccounts, youtubeAccounts] = await Promise.all([
-      listProfiles(apiKey),
-      connection.profileId ? listInstagramAccounts({ apiKey, profileId: connection.profileId }) : [],
-      connection.profileId ? listThreadsAccounts({ apiKey, profileId: connection.profileId }) : [],
-      connection.profileId ? listYoutubeAccounts({ apiKey, profileId: connection.profileId }) : [],
-    ]);
-    // Only the accounts imported through this connection count as connected
-    // for it. Another connection's accounts are listed under that one.
-    const connected = await prisma.socialAccount.findMany({
-      where: { zernioConnectionId: connection.id },
-      select: { zernioAccountId: true },
-    });
-    const connectedIds = new Set(connected.map(a => a.zernioAccountId));
-    return {
-      id: connection.id,
-      label: connection.label,
-      profileId: connection.profileId,
-      webhookReady: Boolean(connection.webhookId),
-      profiles,
-      accounts: accounts.map(a => ({ ...a, connected: connectedIds.has(a.id) })),
-      threadsAccounts: threadsAccounts.map(a => ({ ...a, connected: connectedIds.has(a.id) })),
-      youtubeAccounts: youtubeAccounts.map(a => ({ ...a, connected: connectedIds.has(a.id) })),
-    };
+    try {
+      const apiKey = decryptToken(connection.apiKey);
+      const [profiles, accounts, threadsAccounts, youtubeAccounts] = await Promise.all([
+        listProfiles(apiKey),
+        connection.profileId ? listInstagramAccounts({ apiKey, profileId: connection.profileId }) : [],
+        connection.profileId ? listThreadsAccounts({ apiKey, profileId: connection.profileId }) : [],
+        connection.profileId ? listYoutubeAccounts({ apiKey, profileId: connection.profileId }) : [],
+      ]);
+      // Only the accounts imported through this connection count as connected
+      // for it. Another connection's accounts are listed under that one.
+      const connected = await prisma.socialAccount.findMany({
+        where: { zernioConnectionId: connection.id },
+        select: { zernioAccountId: true },
+      });
+      const connectedIds = new Set(connected.map(a => a.zernioAccountId));
+      return {
+        id: connection.id,
+        label: connection.label,
+        profileId: connection.profileId,
+        webhookReady: Boolean(connection.webhookId),
+        profiles,
+        accounts: accounts.map(a => ({ ...a, connected: connectedIds.has(a.id) })),
+        threadsAccounts: threadsAccounts.map(a => ({ ...a, connected: connectedIds.has(a.id) })),
+        youtubeAccounts: youtubeAccounts.map(a => ({ ...a, connected: connectedIds.has(a.id) })),
+      };
+    } catch (err) {
+      return {
+        id: connection.id,
+        label: connection.label,
+        profileId: connection.profileId,
+        webhookReady: Boolean(connection.webhookId),
+        profiles: [],
+        accounts: [],
+        threadsAccounts: [],
+        youtubeAccounts: [],
+        error: err instanceof Error ? err.message : 'Failed to load Zernio connection',
+      };
+    }
   }));
 
   return NextResponse.json({ success: true, data: { configured: data.length > 0, connections: data } });
@@ -102,8 +116,12 @@ export const DELETE = withZernioManagement(async ({ workspaceId }, request) => {
     if (!saved) throw new ConnectionError('Save your Zernio API key first.');
     const connection = { ...saved, apiKey: decryptToken(saved.apiKey) };
     if (await tx.socialAccount.count({ where: { zernioConnectionId: saved.id } })) throw new ConnectionError('Disconnect this connection’s accounts first.');
-    const ours = (await listWebhooks(connection.apiKey)).find(w => w._id === connection.webhookId);
-    if (ours) await zernioRequest({ apiKey: connection.apiKey, path: `/webhooks/settings?id=${encodeURIComponent(ours._id)}`, method: 'DELETE' });
+    try {
+      const ours = (await listWebhooks(connection.apiKey)).find(w => w._id === connection.webhookId);
+      if (ours) await zernioRequest({ apiKey: connection.apiKey, path: `/webhooks/settings?id=${encodeURIComponent(ours._id)}`, method: 'DELETE' });
+    } catch {
+      // Allow deleting a connection whose API key was already revoked or expired.
+    }
     await tx.zernioConnection.delete({ where: { id: saved.id } });
   });
   return NextResponse.json({ success: true });
