@@ -608,6 +608,8 @@ model ScheduledPostTarget {
   videoSyntheticMedia   Boolean?
   /// Instagram only: up to 3 collaborator usernames invited to co-author the post.
   collaborators         String[]         @default([])
+  /// Instagram Reels only: Trial Reel graduation strategy ("MANUAL" or "SS_PERFORMANCE").
+  trialGraduationStrategy String?
   status                PublishingStatus @default(DRAFT)
   providerPostId        String?
   containerId           String?

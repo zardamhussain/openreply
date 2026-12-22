@@ -51,6 +51,7 @@ export default async function NewPost({
                     videoMadeForKids: t.videoMadeForKids,
                     videoSyntheticMedia: t.videoSyntheticMedia,
                     collaborators: t.collaborators,
+                    trialGraduationStrategy: t.trialGraduationStrategy,
                     campaignConfig: t.campaignConfig,
                   },
                 ]

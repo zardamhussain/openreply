@@ -105,6 +105,14 @@ export default async function PostDetails({
               Collaborators · {t.collaborators.map((u) => "@" + u).join(", ")}
             </p>
           )}
+          {t.trialGraduationStrategy && (
+            <p className="text-sm text-muted">
+              Trial Reel ·{" "}
+              {t.trialGraduationStrategy === "SS_PERFORMANCE"
+                ? "Auto-graduate on performance"
+                : "Manual graduation in Instagram app"}
+            </p>
+          )}
           {t.caption != null && (
             <p className="whitespace-pre-wrap">{t.caption}</p>
           )}

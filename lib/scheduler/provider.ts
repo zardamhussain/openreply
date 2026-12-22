@@ -11,6 +11,7 @@ import {
   youtubeTitle,
   youtubeVisibility,
   type PublicationPlatform,
+  type TrialGraduationStrategy,
 } from "./media";
 
 type Connection = { account: ProviderAccount; platform: PublicationPlatform };
@@ -21,6 +22,8 @@ export type PublicationInput = Connection & {
   scheduledAt?: Date | null;
   /** Instagram only: up to 3 collaborator usernames (without leading @). */
   collaborators?: string[];
+  /** Instagram Reels only: Trial Reel graduation strategy. */
+  trialGraduationStrategy?: TrialGraduationStrategy | null;
   /** YouTube only. The description is `caption`. */
   video?: {
     title?: string | null;
@@ -215,6 +218,11 @@ export async function preparePublication(
   if (ig && input.collaborators?.length) {
     params.collaborators = JSON.stringify(input.collaborators);
   }
+  if (ig && params.media_type === "REELS" && input.trialGraduationStrategy) {
+    params.trial_params = JSON.stringify({
+      graduation_strategy: input.trialGraduationStrategy,
+    });
+  }
   return make(params);
 }
 export async function checkPreparation(
@@ -286,6 +294,23 @@ export async function publishPrepared(
       ...(youtube && m.mimeType === "video/mp4" && m.thumbnailUrl
         ? { thumbnail: publicMediaUrl(m.thumbnailUrl) } : {}),
     }));
+    const instagramPlatformData =
+      input.platform === "INSTAGRAM"
+        ? {
+            ...(input.collaborators?.length
+              ? { collaborators: input.collaborators }
+              : {}),
+            ...(input.trialGraduationStrategy &&
+            input.media.length === 1 &&
+            input.media[0]?.mimeType === "video/mp4"
+              ? {
+                  trialParams: {
+                    graduationStrategy: input.trialGraduationStrategy,
+                  },
+                }
+              : {}),
+          }
+        : null;
     const response = await zernioRequest<{
       post?: RemotePost;
       postId?: string;
@@ -317,12 +342,9 @@ export async function publishPrepared(
                       : {}),
                   },
                 }
-              : input.platform === "INSTAGRAM" && input.collaborators?.length
-                ? {
-                    platformSpecificData: {
-                      collaborators: input.collaborators,
-                    },
-                  }
+              : instagramPlatformData &&
+                  Object.keys(instagramPlatformData).length > 0
+                ? { platformSpecificData: instagramPlatformData }
                 : {}),
           },
         ],

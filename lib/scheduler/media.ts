@@ -1,4 +1,5 @@
 export type PublicationPlatform = "INSTAGRAM" | "THREADS" | "YOUTUBE";
+export type TrialGraduationStrategy = "MANUAL" | "SS_PERFORMANCE";
 
 export const YOUTUBE_TITLE_LIMIT = 100;
 export const YOUTUBE_DESCRIPTION_LIMIT = 5000;

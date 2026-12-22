@@ -55,6 +55,10 @@ const bodySchema = z.object({
         videoMadeForKids: z.boolean().nullable().optional(),
         videoSyntheticMedia: z.boolean().nullable().optional(),
         collaborators: z.array(z.string().max(64)).max(10).nullable().optional(),
+        trialGraduationStrategy: z
+          .enum(["MANUAL", "SS_PERFORMANCE"])
+          .nullable()
+          .optional(),
         campaignConfig: z.unknown().nullable().optional(),
       }),
     )
@@ -243,6 +247,18 @@ export async function savePost(
           throw new PostError(
             "Cannot invite the publishing account as a collaborator.",
           );
+        const trialGraduationStrategy = target.trialGraduationStrategy ?? null;
+        if (trialGraduationStrategy) {
+          if (account.platform !== "INSTAGRAM")
+            throw new PostError(
+              "Trial Reels are supported on Instagram posts only.",
+            );
+          if (
+            input.intent !== "draft" &&
+            (media.length !== 1 || media[0]?.mimeType !== "video/mp4")
+          )
+            throw new PostError("Trial Reels require a single MP4 video.");
+        }
         // YouTube has no comment inbox in OpenReply, so it cannot start a campaign.
         if (target.campaignConfig != null && account.platform === "YOUTUBE")
           throw new PostError(
@@ -263,6 +279,7 @@ export async function savePost(
           videoMadeForKids: target.videoMadeForKids ?? null,
           videoSyntheticMedia: target.videoSyntheticMedia ?? null,
           collaborators,
+          trialGraduationStrategy,
           status:
             input.intent === "draft"
               ? ("DRAFT" as const)
@@ -399,6 +416,7 @@ export async function actOnPost(
                 videoMadeForKids: t.videoMadeForKids,
                 videoSyntheticMedia: t.videoSyntheticMedia,
                 collaborators: t.collaborators,
+                trialGraduationStrategy: t.trialGraduationStrategy,
                 campaignConfig: t.campaignConfig ?? Prisma.DbNull,
                 campaignStatus: t.campaignConfig ? "PENDING" : "NOT_CONFIGURED",
                 status: "DRAFT",

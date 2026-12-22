@@ -207,4 +207,48 @@ describe("MCP post scheduling tools", () => {
       },
     ]);
   });
+
+  it("exposes and forwards Instagram trialGraduationStrategy on create_post and update_post", async () => {
+    const tools = listTools(adminContext);
+    for (const toolName of ["create_post", "update_post"]) {
+      const schema = tools.find((t) => t.name === toolName)?.inputSchema as {
+        properties: {
+          targets: { items: { properties: Record<string, unknown> } };
+        };
+      };
+      expect(
+        schema.properties.targets.items.properties.trialGraduationStrategy,
+      ).toEqual(
+        expect.objectContaining({
+          type: ["string", "null"],
+          enum: ["MANUAL", "SS_PERFORMANCE", null],
+        }),
+      );
+    }
+
+    mocks.savePost.mockResolvedValue({ id: "post-trial", revision: 1 });
+    await callTool(adminContext, "create_post", {
+      intent: "publish",
+      caption: "Trial reel",
+      media: [
+        {
+          url: "https://cdn.example.com/reel.mp4",
+          thumbnailUrl: "https://cdn.example.com/thumb.jpg",
+          mimeType: "video/mp4",
+        },
+      ],
+      targets: [
+        {
+          socialAccountId: "ig-1",
+          trialGraduationStrategy: "SS_PERFORMANCE",
+        },
+      ],
+    });
+    expect(mocks.savePost.mock.calls[0][1].targets).toEqual([
+      {
+        socialAccountId: "ig-1",
+        trialGraduationStrategy: "SS_PERFORMANCE",
+      },
+    ]);
+  });
 });

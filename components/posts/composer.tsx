@@ -11,6 +11,7 @@ import {
   YOUTUBE_CATEGORIES,
   YOUTUBE_DESCRIPTION_LIMIT,
   YOUTUBE_TITLE_LIMIT,
+  type TrialGraduationStrategy,
   type YoutubeVisibility,
 } from "@/lib/scheduler/media";
 import AccountAvatar from "./account-avatar";
@@ -43,6 +44,7 @@ type Target = {
   videoMadeForKids?: boolean | null;
   videoSyntheticMedia?: boolean | null;
   collaborators?: string[];
+  trialGraduationStrategy?: TrialGraduationStrategy | null;
   campaignConfig?: PendingCampaignInput | null;
 };
 type Existing = {
@@ -61,6 +63,7 @@ type Existing = {
     videoMadeForKids: boolean | null;
     videoSyntheticMedia: boolean | null;
     collaborators: string[];
+    trialGraduationStrategy: string | null;
     campaignConfig: unknown;
   }[];
 };
@@ -499,6 +502,46 @@ export default function PostComposer({
                   Comma-separated Instagram usernames. Each invited account must
                   accept the collab invite in Instagram for the post to appear
                   on their profile.
+                </p>
+                <label className="block text-sm">
+                  <input
+                    type="checkbox"
+                    checked={t.trialGraduationStrategy != null}
+                    onChange={(e) =>
+                      patch(a.id, {
+                        trialGraduationStrategy: e.target.checked
+                          ? "SS_PERFORMANCE"
+                          : null,
+                      })
+                    }
+                  />{" "}
+                  Publish as Trial Reel
+                </label>
+                {t.trialGraduationStrategy != null && (
+                  <label className="block text-sm">
+                    Graduation strategy
+                    <select
+                      className={field + " mt-1 block w-full"}
+                      value={t.trialGraduationStrategy}
+                      onChange={(e) =>
+                        patch(a.id, {
+                          trialGraduationStrategy: e.target
+                            .value as TrialGraduationStrategy,
+                        })
+                      }
+                    >
+                      <option value="SS_PERFORMANCE">
+                        Auto-graduate if it performs well
+                      </option>
+                      <option value="MANUAL">
+                        Manual (graduate in Instagram app)
+                      </option>
+                    </select>
+                  </label>
+                )}
+                <p className="text-xs text-muted">
+                  Trial Reels require a single MP4 video and are shown to
+                  non-followers first.
                 </p>
               </div>
             )}

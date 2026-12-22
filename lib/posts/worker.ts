@@ -213,6 +213,12 @@ export async function processPostJob(task: PostTask, job: PostJob) {
       operationId: `${target.id}-${job.revision}-${target.publicationGeneration}`,
       scheduledAt: post.scheduledAt,
       collaborators: target.collaborators,
+      trialGraduationStrategy:
+        target.trialGraduationStrategy === "MANUAL"
+          ? ("MANUAL" as const)
+          : target.trialGraduationStrategy === "SS_PERFORMANCE"
+            ? ("SS_PERFORMANCE" as const)
+            : null,
       video: {
         title: target.videoTitle,
         visibility: target.videoVisibility,

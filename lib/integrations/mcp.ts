@@ -41,6 +41,12 @@ const targetItemSchema = {
       maxItems: 3,
       description: "Instagram only: up to 3 collaborator usernames (with or without leading @).",
     },
+    trialGraduationStrategy: {
+      type: ["string", "null"],
+      enum: ["MANUAL", "SS_PERFORMANCE", null],
+      description:
+        "Instagram single-video Reels only: publish as a Trial Reel shown to non-followers first ('MANUAL' or 'SS_PERFORMANCE').",
+    },
     campaignConfig: { description: "Optional comment automation config (Instagram and Threads only; null for YouTube)." },
   },
   required: ["socialAccountId"],
