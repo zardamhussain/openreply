@@ -103,26 +103,25 @@ export default async function Posts({
   else previous.setUTCMonth(start.getUTCMonth() - 1);
   return (
     <main className="space-y-6">
-      <header className="flex items-center justify-between">
-        <h1 className="text-3xl font-semibold">Posts</h1>
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <nav className="flex flex-wrap gap-2">
+          {views.map((v) => (
+            <Link
+              key={v}
+              aria-current={v === view ? "page" : undefined}
+              className={button + (v === view ? " bg-surface-hover" : "")}
+              href={href({ view: v, status: "" })}
+            >
+              {v}
+            </Link>
+          ))}
+        </nav>
         {edit && (
           <Link href="/posts/new" className={primary}>
             Create post
           </Link>
         )}
       </header>
-      <nav className="flex flex-wrap gap-2">
-        {views.map((v) => (
-          <Link
-            key={v}
-            aria-current={v === view ? "page" : undefined}
-            className={button + (v === view ? " bg-surface-hover" : "")}
-            href={href({ view: v, status: "" })}
-          >
-            {v}
-          </Link>
-        ))}
-      </nav>
       <form className="flex flex-wrap items-end gap-2">
         <input type="hidden" name="view" value={view} />
         {["period", "date"].map((k) => (

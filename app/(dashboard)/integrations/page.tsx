@@ -73,7 +73,6 @@ export default function IntegrationsPage() {
   }
 
   return <div className="mx-auto max-w-4xl space-y-6 p-6">
-    <h1 className="text-2xl font-semibold">{t("API & MCP")}</h1>
     {notice && <p role="status">{notice}</p>}
     <section className="space-y-3 rounded border border-border p-4">
       <h2 className="font-semibold">Connect an MCP client</h2>
@@ -83,7 +82,7 @@ export default function IntegrationsPage() {
       {connections.length === 0 && <p className="text-sm text-muted">No connected apps in this workspace.</p>}
       {connections.map(connection => <div key={connection.id} className="flex items-center gap-3">
         <span>{connection.client.name}</span>
-        <button disabled={busy} onClick={() => disconnect(connection.id)} className="text-red-500">Disconnect</button>
+        <button disabled={busy} onClick={() => disconnect(connection.id)} className="text-error">Disconnect</button>
       </div>)}
     </section>
     {canManageKeys && <><section className="space-y-3 rounded border border-border p-4">
@@ -93,7 +92,7 @@ export default function IntegrationsPage() {
         {[30, 60, 90].map(value => <option key={value} value={value}>{t("{days} days", { days: value })}</option>)}
       </select></label>
       <p className="text-sm text-muted">{t("Applies only to new keys. Existing expiration dates do not change.")}</p>
-      <button disabled={busy || !name.trim()} onClick={create} className="rounded bg-accent px-4 py-2 text-white disabled:opacity-50">{t("Create key for {days} days", { days })}</button>
+      <button disabled={busy || !name.trim()} onClick={create} className="rounded bg-accent px-4 py-2 text-accent-foreground disabled:opacity-50">{t("Create key for {days} days", { days })}</button>
       {token && <div role="status" className="space-y-2">
         <p>{t("Shown once. Store securely; never put keys in URLs, screenshots or GitHub.")}</p>
         <input aria-label={t("New service key")} type="password" readOnly value={token} className="w-full rounded border border-border p-2" />
@@ -104,7 +103,7 @@ export default function IntegrationsPage() {
     <section className="space-y-3">{keys.map(key => <div key={key.id} className="rounded border border-border p-4">
       <strong>{key.name}</strong>
       <p className="text-sm">campaigns:read · {t("Expires: {date}", { date: new Date(key.expiresAt).toLocaleDateString(locale) })}</p>
-      {key.revokedAt ? <span>{t("Revoked")}</span> : <button disabled={busy} onClick={() => revoke(key)} className="text-red-500">{t("Revoke key")}</button>}
+      {key.revokedAt ? <span>{t("Revoked")}</span> : <button disabled={busy} onClick={() => revoke(key)} className="text-error">{t("Revoke key")}</button>}
     </div>)}</section>
     <p className="text-sm">REST endpoint · <code>/api/v1/campaigns</code></p></>}
   </div>;

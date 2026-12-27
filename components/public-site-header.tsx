@@ -1,4 +1,5 @@
 import Link from "next/link";
+import ThemeToggle from "@/components/theme-toggle";
 
 interface PublicSiteHeaderProps {
   active?: "home" | "templates";
@@ -7,16 +8,14 @@ interface PublicSiteHeaderProps {
 const navLinks = [
   { label: "Templates", href: "/templates", key: "templates" },
   { label: "Agencies", href: "/instagram-dm-automation-agencies", key: "agencies" },
-  { label: "Pricing", href: "/#pricing", key: "pricing" },
-  { label: "Security", href: "/#security", key: "security" },
 ];
 
 export default function PublicSiteHeader({ active }: PublicSiteHeaderProps) {
   return (
-    <header className="sticky top-0 z-40 border-b border-white/10 bg-background/85">
+    <header className="sticky top-0 z-40 border-b border-border bg-background">
       <div className="mx-auto flex h-16 w-full max-w-7xl items-center justify-between px-5 sm:px-6 lg:px-8">
         <Link href="/" className="flex items-center gap-3" aria-label="OpenReply home">
-          <span className="text-lg font-bold text-white">OpenReply</span>
+          <span className="text-lg font-bold text-foreground">OpenReply</span>
         </Link>
 
         <nav className="hidden items-center gap-7 md:flex">
@@ -25,7 +24,7 @@ export default function PublicSiteHeader({ active }: PublicSiteHeaderProps) {
               key={link.key}
               href={link.href}
               className={`text-sm font-medium transition ${
-                active === link.key ? "text-white" : "text-zinc-400 hover:text-white"
+                active === link.key ? "text-foreground" : "text-muted hover:text-foreground"
               }`}
             >
               {link.label}
@@ -34,17 +33,12 @@ export default function PublicSiteHeader({ active }: PublicSiteHeaderProps) {
         </nav>
 
         <div className="flex items-center gap-2">
+          <ThemeToggle />
           <Link
             href="/login"
-            className="hidden px-4 py-2 text-sm font-semibold text-zinc-300 transition hover:text-white sm:inline-flex"
+            className="px-2 py-2 text-sm font-semibold text-foreground transition hover:text-accent"
           >
             Sign in
-          </Link>
-          <Link
-            href="/login"
-            className="inline-flex items-center justify-center bg-cyan-300 px-4 py-2 text-sm font-bold text-zinc-950 transition hover:bg-cyan-200"
-          >
-            Start free
           </Link>
         </div>
       </div>

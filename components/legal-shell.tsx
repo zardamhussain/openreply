@@ -1,4 +1,5 @@
 import Link from "next/link";
+import ThemeToggle from "@/components/theme-toggle";
 
 interface LegalShellProps {
   title: string;
@@ -20,12 +21,15 @@ export default function LegalShell({
           <Link href="/" className="flex items-center gap-3">
             <span className="text-lg font-bold text-foreground">OpenReply</span>
           </Link>
-          <Link
-            href="/login"
-            className="text-sm font-semibold text-muted transition hover:text-foreground"
-          >
-            Sign in
-          </Link>
+          <div className="flex items-center gap-2">
+            <ThemeToggle />
+            <Link
+              href="/login"
+              className="text-sm font-semibold text-muted transition hover:text-foreground"
+            >
+              Sign in
+            </Link>
+          </div>
         </div>
       </header>
 

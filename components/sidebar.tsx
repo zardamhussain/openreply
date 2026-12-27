@@ -20,6 +20,10 @@ const navItems = [
   { label: "Posts", href: "/posts" },
   { label: "Campaigns", href: "/campaigns" },
   { label: "DM Logs", href: "/logs" },
+] as const;
+
+// Set up once, then rarely opened, so they sit apart from the daily pages.
+const setupItems = [
   { label: "Settings", href: "/settings" },
   { label: "API & MCP", href: "/integrations" },
   { label: "Diagnostics", href: "/diagnostics" },
@@ -43,6 +47,31 @@ export default function Sidebar({
   const { t } = useI18n();
   const pathname = usePathname();
   const [isPending, startTransition] = useTransition();
+
+  function renderItem(
+    item: (typeof navItems)[number] | (typeof setupItems)[number]
+  ) {
+    const isActive =
+      pathname === item.href || pathname.startsWith(item.href + "/");
+    return (
+      <Link
+        key={item.href}
+        href={item.href}
+        onClick={onClose}
+        aria-current={isActive ? "page" : undefined}
+        className={`
+          block px-3 py-2 rounded text-sm
+          ${
+            isActive
+              ? "bg-surface-hover text-foreground font-medium"
+              : "text-muted hover:text-foreground hover:bg-surface-hover"
+          }
+        `}
+      >
+        {t(item.label)}
+      </Link>
+    );
+  }
 
   return (
     <>
@@ -74,32 +103,11 @@ export default function Sidebar({
         </div>
 
         <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
-          {navItems.map((item) => {
-            const isActive =
-              pathname === item.href || pathname.startsWith(item.href + "/");
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                onClick={onClose}
-                aria-current={isActive ? "page" : undefined}
-                className={`
-                  block px-3 py-2.5 rounded text-sm
-                  ${
-                    isActive
-                      ? "bg-surface-hover text-foreground font-medium"
-                      : "text-muted hover:text-foreground hover:bg-surface-hover"
-                  }
-                `}
-              >
-                {t(item.label)}
-              </Link>
-            );
-          })}
+          {navItems.map(renderItem)}
+          <div className="pt-5 space-y-1">{setupItems.map(renderItem)}</div>
         </nav>
 
         <div className="px-5 py-4 border-t border-border">
-          <div className="mb-4"><LanguageSwitcher /></div>
           {workspaces.length > 1 ? (
             <select
               value={currentWorkspaceId}
@@ -119,15 +127,17 @@ export default function Sidebar({
           ) : (
             <p className="text-sm text-foreground truncate">{workspaceName}</p>
           )}
-          <p className="text-xs text-muted">{t("Self-hosted")}</p>
-          <button
-            type="button"
-            disabled={isPending}
-            onClick={() => startTransition(() => signOutAction())}
-            className="mt-3 text-xs text-muted hover:text-foreground"
-          >
-            {t("Sign out")}
-          </button>
+          <div className="mt-3 flex items-center justify-between gap-3">
+            <LanguageSwitcher />
+            <button
+              type="button"
+              disabled={isPending}
+              onClick={() => startTransition(() => signOutAction())}
+              className="shrink-0 text-sm text-muted hover:text-foreground"
+            >
+              {t("Sign out")}
+            </button>
+          </div>
         </div>
       </aside>
     </>

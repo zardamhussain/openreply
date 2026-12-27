@@ -8,12 +8,16 @@
 
 import type { StaticMessageKey } from "@/lib/i18n";
 import { useI18n } from "@/lib/i18n/provider";
+import ThemeToggle from "@/components/theme-toggle";
+import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 const pageTitles: Record<string, StaticMessageKey> = {
   "/dashboard": "Dashboard",
   "/overview": "Overview",
   "/inbox": "Inbox",
+  "/posts": "Posts",
+  "/integrations": "API & MCP",
   "/campaigns/import": "Import campaigns",
   "/campaigns": "Campaigns",
   "/campaigns/new": "New Campaign",
@@ -40,7 +44,8 @@ export default function TopBar({
   const pathname = usePathname();
   const title: StaticMessageKey = pageTitles[pathname] ?? (
     pathname.endsWith("/edit") ? "Edit campaign"
-      : pathname.startsWith("/campaigns/") ? "Campaign details" : "Dashboard"
+      : pathname.startsWith("/campaigns/") ? "Campaign details"
+      : pathname.startsWith("/posts/") ? "Posts" : "Dashboard"
   );
 
   return (
@@ -65,32 +70,41 @@ export default function TopBar({
         <h1 className="truncate text-base font-semibold sm:text-lg">{t(title)}</h1>
       </div>
 
-      {accountCount > 0 ? (
-        <p className="shrink-0 truncate text-sm text-muted">
-          {accountCount > 1
-            ? t("{count} accounts", { count: accountCount })
-            : `@${accountUsername}`}
-        </p>
-      ) : (
-        // Nothing is connected on either platform, so offer both.
-        <div className="flex shrink-0 items-center gap-2">
-          <a
-            href="/api/threads/connect"
-            className="shrink-0 whitespace-nowrap text-sm font-medium px-3 py-1.5 rounded bg-accent text-white hover:bg-accent-hover"
-          >
-            {/* Full label needs more room than a 360px header has to spare. */}
-            <span className="sm:hidden">Threads</span>
-            <span className="hidden sm:inline">{t("Connect Threads")}</span>
-          </a>
-          <a
-            href="/api/instagram/connect"
-            className="shrink-0 whitespace-nowrap text-sm font-medium px-3 py-1.5 rounded border border-border text-foreground hover:border-accent/40"
-          >
-            <span className="sm:hidden">Instagram</span>
-            <span className="hidden sm:inline">{t("Connect Instagram")}</span>
-          </a>
-        </div>
-      )}
+      <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+        {accountCount > 0 ? (
+          <p className="truncate text-sm text-muted">
+            {accountCount > 1
+              ? t("{count} accounts", { count: accountCount })
+              : `@${accountUsername}`}
+          </p>
+        ) : (
+          // Nothing is connected on either platform, so offer both. A phone
+          // header has room for one, and Settings lists them all.
+          <>
+            <Link
+              href="/settings"
+              className="sm:hidden shrink-0 whitespace-nowrap text-sm font-medium px-3 py-1.5 rounded bg-accent text-accent-foreground hover:bg-accent-hover"
+            >
+              {t("Connect")}
+            </Link>
+            <div className="hidden shrink-0 items-center gap-2 sm:flex">
+              <a
+                href="/api/threads/connect"
+                className="whitespace-nowrap text-sm font-medium px-3 py-1.5 rounded bg-accent text-accent-foreground hover:bg-accent-hover"
+              >
+                {t("Connect Threads")}
+              </a>
+              <a
+                href="/api/instagram/connect"
+                className="whitespace-nowrap text-sm font-medium px-3 py-1.5 rounded border border-border text-foreground hover:border-accent/40"
+              >
+                {t("Connect Instagram")}
+              </a>
+            </div>
+          </>
+        )}
+        <ThemeToggle />
+      </div>
     </header>
   );
 }
