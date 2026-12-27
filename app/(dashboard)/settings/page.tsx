@@ -150,10 +150,6 @@ export default function SettingsPage() {
     setBusy(null);
   }
 
-  if (loading) {
-    return <div className="panel rounded p-8 h-64" />;
-  }
-
   const accounts = data?.socialAccounts ?? [];
   const youtubeAccounts = data?.youtubeAccounts ?? [];
   const instagramAccounts = accounts.filter((a) => a.platform === "INSTAGRAM");
@@ -180,12 +176,34 @@ export default function SettingsPage() {
         <ThreadsConnectNotice />
       </Suspense>
 
+      {/* First, and shown while the rest loads: the only place to change the
+          language, so the globe and the English word stay in every language. */}
       <section className="panel rounded p-4 sm:p-6 space-y-3">
-        <h2 className="text-base font-semibold">{t("Interface language")}</h2>
+        <h2 className="flex flex-wrap items-center gap-2 text-base font-semibold">
+          <svg
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+            className="h-5 w-5 shrink-0 fill-none stroke-current text-muted"
+            strokeWidth="1.75"
+          >
+            <circle cx="12" cy="12" r="9" />
+            <path d="M3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18" />
+          </svg>
+          {t("Interface language")}
+          {locale !== "en" && (
+            <span lang="en" className="font-normal text-muted">
+              Language
+            </span>
+          )}
+        </h2>
         <LanguageSwitcher />
         <p className="text-sm text-muted">{t("Saved in this browser. Campaign messages stay unchanged.")}</p>
       </section>
 
+      {loading ? (
+        <div className="panel rounded p-8 h-64" />
+      ) : (
+        <>
       <ZernioConnection canManage={canManageMembers} />
 
       <section className="panel rounded p-4 sm:p-6">
@@ -538,6 +556,8 @@ export default function SettingsPage() {
           </span>
         </div>
       </section>
+        </>
+      )}
     </div>
   );
 }

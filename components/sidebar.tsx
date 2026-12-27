@@ -3,20 +3,20 @@
 /**
  * Sidebar Navigation
  *
- * Text-only nav with active state and workspace section.
+ * Text-only nav with active state and workspace section. Settings alone has an
+ * icon: the interface language is changed there, so it has to be findable
+ * without reading the current one.
  */
 
-import LanguageSwitcher from "@/components/language-switcher";
 import { signOutAction, switchWorkspace } from "@/lib/actions";
 import { useI18n } from "@/lib/i18n/provider";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { clearApiCache } from "@/lib/api-cache";
-import { useTransition } from "react";
+import { useEffect, useTransition } from "react";
 
 const navItems = [
-  { label: "Dashboard", href: "/dashboard" },
-  { label: "Overview", href: "/overview" },
+  { label: "Home", href: "/dashboard" },
   { label: "Inbox", href: "/inbox" },
   { label: "Posts", href: "/posts" },
   { label: "Campaigns", href: "/campaigns" },
@@ -49,6 +49,16 @@ export default function Sidebar({
   const pathname = usePathname();
   const [isPending, startTransition] = useTransition();
 
+  // Only the phone drawer opens, so this never fires on a desktop.
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [isOpen, onClose]);
+
   function renderItem(
     item: (typeof navItems)[number] | (typeof setupItems)[number]
   ) {
@@ -64,7 +74,7 @@ export default function Sidebar({
         onClick={onClose}
         aria-current={isActive ? "page" : undefined}
         className={`
-          block px-3 py-2 rounded text-sm
+          flex items-center gap-2 px-3 py-2 rounded text-sm
           ${
             isActive
               ? "bg-surface-hover text-foreground font-medium"
@@ -73,6 +83,19 @@ export default function Sidebar({
         `}
       >
         {t(item.label)}
+        {item.href === "/settings" && (
+          <svg
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+            className="h-4 w-4 fill-none stroke-current"
+            strokeWidth="1.75"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3.1 14H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.2-2.9l-.1-.1A2 2 0 1 1 7 4.2l.1.1A1.7 1.7 0 0 0 10 3.1V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0 1.2 2.9H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
+          </svg>
+        )}
       </Link>
     );
   }
@@ -88,11 +111,12 @@ export default function Sidebar({
       )}
 
       <aside
+        id="sidebar"
         className={`
           fixed top-0 left-0 z-50 h-dvh w-64 max-w-[85vw] shrink-0 bg-surface border-r border-border flex flex-col
-          transition-transform duration-200 ease-out
+          transition-[translate,visibility] duration-200 ease-out
           lg:h-full lg:translate-x-0 lg:static lg:z-auto
-          ${isOpen ? "translate-x-0" : "-translate-x-full"}
+          ${isOpen ? "translate-x-0" : "-translate-x-full max-lg:invisible"}
         `}
       >
         {/* Same reason as the top bar: the drawer is full height, so the
@@ -135,20 +159,17 @@ export default function Sidebar({
           ) : (
             <p className="text-sm text-foreground truncate">{workspaceName}</p>
           )}
-          <div className="mt-3 flex items-center justify-between gap-3">
-            <LanguageSwitcher />
-            <button
-              type="button"
-              disabled={isPending}
-              onClick={() => {
-                clearApiCache();
-                startTransition(() => signOutAction());
-              }}
-              className="shrink-0 text-sm text-muted hover:text-foreground"
-            >
-              {t("Sign out")}
-            </button>
-          </div>
+          <button
+            type="button"
+            disabled={isPending}
+            onClick={() => {
+              clearApiCache();
+              startTransition(() => signOutAction());
+            }}
+            className="mt-3 text-sm text-muted hover:text-foreground"
+          >
+            {t("Sign out")}
+          </button>
         </div>
       </aside>
     </>

@@ -13,8 +13,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 const pageTitles: Record<string, StaticMessageKey> = {
-  "/dashboard": "Dashboard",
-  "/overview": "Overview",
+  "/dashboard": "Home",
   "/inbox": "Inbox",
   "/posts": "Posts",
   "/integrations": "API & MCP",
@@ -30,6 +29,7 @@ const pageTitles: Record<string, StaticMessageKey> = {
 
 interface TopBarProps {
   onMenuClick: () => void;
+  menuOpen: boolean;
   /** The most recently connected account, on any platform. */
   accountUsername: string | null;
   accountCount: number;
@@ -37,6 +37,7 @@ interface TopBarProps {
 
 export default function TopBar({
   onMenuClick,
+  menuOpen,
   accountUsername,
   accountCount,
 }: TopBarProps) {
@@ -45,7 +46,7 @@ export default function TopBar({
   const title: StaticMessageKey = pageTitles[pathname] ?? (
     pathname.endsWith("/edit") ? "Edit campaign"
       : pathname.startsWith("/campaigns/") ? "Campaign details"
-      : pathname.startsWith("/posts/") ? "Posts" : "Dashboard"
+      : pathname.startsWith("/posts/") ? "Posts" : "Home"
   );
 
   return (
@@ -61,11 +62,23 @@ export default function TopBar({
     >
       <div className="flex min-w-0 items-center gap-3 sm:gap-4">
         <button
+          type="button"
           onClick={onMenuClick}
-          className="lg:hidden shrink-0 px-2.5 py-1.5 rounded border border-border text-sm text-muted hover:text-foreground"
-          aria-label={t("Toggle sidebar")}
+          className="lg:hidden inline-grid h-9 w-9 shrink-0 place-items-center rounded text-muted hover:bg-surface-hover hover:text-foreground"
+          aria-label={t("Menu")}
+          aria-expanded={menuOpen}
+          aria-controls="sidebar"
         >
-          {t("Menu")}
+          {/* An icon, so the menu can be found in any interface language. */}
+          <svg
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+            className="h-5 w-5 fill-none stroke-current"
+            strokeWidth="1.75"
+            strokeLinecap="round"
+          >
+            <path d="M4 7h16M4 12h16M4 17h16" />
+          </svg>
         </button>
         <h1 className="truncate text-base font-semibold sm:text-lg">{t(title)}</h1>
       </div>

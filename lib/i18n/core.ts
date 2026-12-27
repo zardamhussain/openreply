@@ -47,6 +47,24 @@ const labels: Record<string, StaticMessageKey> = {
   INSTAGRAM: "Instagram",
   THREADS: "Threads",
   YOUTUBE: "YouTube",
+  // Publishing and campaign states of a scheduled post.
+  DRAFT: "Draft",
+  SCHEDULED: "Scheduled",
+  PREPARING: "Preparing",
+  PUBLISHING: "Publishing",
+  PUBLISHED: "Published",
+  RETRY_PENDING: "Retry pending",
+  PUBLICATION_UNKNOWN: "Publication unknown",
+  CANCELLED: "Cancelled",
+  PARTIAL: "Partly published",
+  NOT_CONFIGURED: "Not configured",
+  ACTIVATING: "Activating",
+  ACTIVE: "Active",
+  // Notes the overview API adds for accounts connected through Zernio.
+  "Post reporting covers the 25 most recent Instagram posts.":
+    "Post reporting covers the 25 most recent Instagram posts.",
+  "Insights and follower history require the Zernio Analytics add-on and reflect its last sync. Missing metrics remain unavailable.":
+    "Insights and follower history require the Zernio Analytics add-on and reflect its last sync. Missing metrics remain unavailable.",
 };
 
 /** `messages` is the one catalog for `locale`; English needs none. */

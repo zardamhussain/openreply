@@ -21,11 +21,11 @@ describe("interface translations", () => {
 
   it("allows sentence order to differ between languages", () => {
     const values = { count: 2 };
-    expect(createI18n("en").t("{count} connected accounts", values)).toBe(
-      "2 connected accounts",
+    expect(createI18n("en").t("{count} connected Instagram profiles", values)).toBe(
+      "2 connected Instagram profiles",
     );
-    expect(createI18n("zh-TW").t("{count} connected accounts", values)).toBe(
-      "已連接 2 個帳號",
+    expect(createI18n("zh-TW").t("{count} connected Instagram profiles", values)).toBe(
+      "已連接 2 個 Instagram 帳號",
     );
   });
 
@@ -70,8 +70,8 @@ describe("interface translations", () => {
     const { t, label } = createI18n("pt-BR");
     expect(t("Campaigns")).toBe("Campanhas");
     expect(t("Settings")).toBe("Configurações");
-    expect(t("{count} connected accounts", { count: 2 })).toBe(
-      ptBR["{count} connected accounts"].replace("{count}", "2"),
+    expect(t("{count} accounts", { count: 2 })).toBe(
+      ptBR["{count} accounts"].replace("{count}", "2"),
     );
     expect(t("{count} campaigns", { count: 0 })).toBe(
       ptBR["{count} campaigns"].replace("{count}", "0"),

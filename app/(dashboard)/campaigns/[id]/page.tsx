@@ -4,15 +4,23 @@
  * Campaign Detail
  *
  * Clicking a campaign opens this read-only view: a summary of the automation
- * on the left, and Insights / Preview tabs on the right. Edit and Stop/Resume
- * live in the top bar.
+ * on the left, and Insights / Preview tabs on the right. Edit, Stop/Resume and
+ * a menu with the other actions sit above the tabs.
  */
 
 import { useI18n } from "@/lib/i18n/provider";
-import { useEffect, useState } from "react";
-import { clearApiCache, fetchApi } from "@/lib/api-cache";
+import { useEffect, useRef, useState } from "react";
+import { fetchApi, peekApi } from "@/lib/api-cache";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
+import ActionMenu from "@/components/action-menu";
+import CampaignStatus from "@/components/campaign-status";
+import StatCard from "@/components/stat-card";
+import {
+  deleteCampaign,
+  duplicateCampaign,
+  setCampaignActive,
+} from "@/lib/campaigns/requests";
 import CampaignPreview, { type PreviewTab } from "@/components/campaign-preview";
 
 interface Campaign {
@@ -56,27 +64,40 @@ interface Campaign {
     failed: number;
     clicks: number;
     ctr: number;
+    topKeywords: { keyword: string; count: number }[];
   };
+  _count: { deliveryLogs: number };
 }
+
+type CampaignsResponse = { success: boolean; data: Campaign[] };
 
 type Tab = "insights" | "preview";
 
 export default function CampaignDetailPage() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const router = useRouter();
   const { id } = useParams<{ id: string }>();
 
-  const [campaign, setCampaign] = useState<Campaign | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [campaign, setCampaign] = useState<Campaign | null>(
+    () =>
+      peekApi<CampaignsResponse>("/api/automations")?.data.find(
+        (c) => c.id === id
+      ) ?? null
+  );
+  const [loading, setLoading] = useState(campaign === null);
   const [notFound, setNotFound] = useState(false);
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [postThumb, setPostThumb] = useState<string | null>(null);
+  const [postVideo, setPostVideo] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [actionFailed, setActionFailed] = useState(false);
+  const videoDialog = useRef<HTMLDialogElement>(null);
   const [tab, setTab] = useState<Tab>("insights");
   const [previewTab, setPreviewTab] = useState<PreviewTab>("dm");
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    fetchApi<{ success: boolean; data: Campaign[] }>("/api/automations")
+    fetchApi<CampaignsResponse>("/api/automations")
       .then((payload) => {
         if (!payload.success) return setNotFound(true);
         const found = payload.data.find((c) => c.id === id);
@@ -87,10 +108,12 @@ export default function CampaignDetailPage() {
       .finally(() => setLoading(false));
   }, [id]);
 
+  const acct = campaign?.socialAccountId;
+  const isThreads = campaign?.socialAccount.platform === "THREADS";
+  const postId = campaign?.postId;
+
   useEffect(() => {
-    if (!campaign) return;
-    const acct = campaign.socialAccountId;
-    const isThreads = campaign.socialAccount.platform === "THREADS";
+    if (!acct) return;
     const endpoint = isThreads ? "/api/threads/profile" : "/api/instagram/profile";
     const param = isThreads ? "socialAccountId" : "instagramAccountId";
     fetch(`${endpoint}?${param}=${acct}`)
@@ -100,7 +123,7 @@ export default function CampaignDetailPage() {
       )
       .catch(() => setAvatarUrl(null));
 
-    if (campaign.postId) {
+    if (postId) {
       const postsEndpoint = isThreads ? "/api/threads/posts" : "/api/instagram/posts";
       fetch(`${postsEndpoint}?${param}=${acct}&limit=50`)
         .then((r) => r.json())
@@ -109,30 +132,58 @@ export default function CampaignDetailPage() {
           const hit = (
             payload.data as {
               id: string;
+              media_type?: string;
               thumbnail_url?: string;
               media_url?: string;
             }[]
-          ).find((p) => p.id === campaign.postId);
+          ).find((p) => p.id === postId);
           setPostThumb(hit?.thumbnail_url ?? hit?.media_url ?? null);
+          setPostVideo(
+            hit?.media_type === "VIDEO" ? hit.media_url ?? null : null
+          );
         })
         .catch(() => setPostThumb(null));
     }
-  }, [campaign]);
+  }, [acct, isThreads, postId]);
 
-  async function toggleActive() {
-    if (!campaign) return;
+  async function run(action: () => Promise<void>) {
     setBusy(true);
+    setActionFailed(false);
     try {
-      await fetch(`/api/automations?id=${campaign.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ isActive: !campaign.isActive }),
-      });
-      clearApiCache();
-      setCampaign({ ...campaign, isActive: !campaign.isActive });
+      await action();
+    } catch (err) {
+      console.error("Campaign action failed:", err);
+      setActionFailed(true);
     } finally {
       setBusy(false);
     }
+  }
+
+  const toggleActive = (current: Campaign) =>
+    run(async () => {
+      await setCampaignActive(current.id, !current.isActive);
+      setCampaign({ ...current, isActive: !current.isActive });
+    });
+
+  const copyPostUrl = (postUrl: string) =>
+    run(async () => {
+      await navigator.clipboard.writeText(postUrl);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    });
+
+  const duplicate = () =>
+    run(async () => {
+      const copy = await duplicateCampaign(id);
+      router.push(`/campaigns/${copy.id}`);
+    });
+
+  function remove() {
+    if (!confirm(t("Delete this campaign? This cannot be undone."))) return;
+    void run(async () => {
+      await deleteCampaign(id);
+      router.push("/campaigns");
+    });
   }
 
   if (loading) {
@@ -170,12 +221,16 @@ export default function CampaignDetailPage() {
     ? t("Any comment")
     : campaign.keywords.join(", ") || t("No keywords");
 
-  const metrics = [
-    { label: t("Sends"), value: campaign.analytics.sent },
-    { label: t("Clicks"), value: campaign.analytics.clicks },
-    { label: t("CTR"), value: `${campaign.analytics.ctr}%` },
-    { label: t("Failed"), value: campaign.analytics.failed },
-  ];
+  const { analytics, postUrl } = campaign;
+  const thumb = postThumb && (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={postThumb}
+      alt={t("Post")}
+      className="h-14 w-14 rounded object-cover"
+      onError={() => setPostThumb(null)}
+    />
+  );
 
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,340px)_1fr]">
@@ -189,34 +244,62 @@ export default function CampaignDetailPage() {
             {t("← Campaigns")}
           </Link>
         </div>
-        <div className="flex items-center gap-2">
-          <h1 className="truncate text-lg font-semibold">{campaign.name}</h1>
-          <span
-            className={`shrink-0 rounded px-2 py-0.5 text-xs font-semibold ${
-              campaign.isActive
-                ? "bg-success/10 text-success"
-                : "bg-surface-hover text-muted"
-            }`}
-          >
-            {campaign.isActive ? t("LIVE") : t("Paused")}
-          </span>
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="truncate text-lg font-semibold">{campaign.name}</h1>
+            <CampaignStatus {...campaign} />
+          </div>
+          <p className="mt-1 text-sm text-muted">
+            @{campaign.socialAccount.username}
+          </p>
         </div>
 
         <Summary title={t("When someone comments on")}>
           <div className="flex items-center gap-3">
-            {postThumb ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={postThumb}
-                alt={t("Post")}
-                className="h-14 w-14 rounded object-cover"
-              />
+            {thumb && postVideo ? (
+              <button
+                type="button"
+                onClick={() => {
+                  videoDialog.current?.showModal();
+                  // Rejects when the reel is closed before it has loaded.
+                  videoDialog.current
+                    ?.querySelector("video")
+                    ?.play()
+                    .catch(() => {});
+                }}
+                aria-label={t("Play reel preview")}
+                className="relative shrink-0 rounded"
+              >
+                {thumb}
+                <span
+                  aria-hidden="true"
+                  className="absolute inset-0 grid place-items-center rounded bg-black/30 text-white"
+                >
+                  <svg viewBox="0 0 24 24" className="h-5 w-5 fill-current">
+                    <path d="M8 5v14l11-7z" />
+                  </svg>
+                </span>
+              </button>
+            ) : thumb ? (
+              thumb
             ) : (
               <div className="grid h-14 w-14 place-items-center rounded bg-surface-hover text-[10px] text-muted">
                 {campaign.matchAnyPost || campaign.pendingNextReel ? "Any" : t("Post")}
               </div>
             )}
-            <span className="text-sm text-foreground">{trigger}</span>
+            <div className="min-w-0 text-sm">
+              <p className="text-foreground">{trigger}</p>
+              {postUrl && (
+                <a
+                  href={postUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-accent hover:underline"
+                >
+                  {t("View post")}
+                </a>
+              )}
+            </div>
           </div>
         </Summary>
 
@@ -314,7 +397,7 @@ export default function CampaignDetailPage() {
               {t("Preview")}
             </TabButton>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Link
               href={`/campaigns/${campaign.id}/edit`}
               className="rounded border border-border px-3 py-1.5 text-sm text-muted hover:text-foreground"
@@ -322,7 +405,8 @@ export default function CampaignDetailPage() {
               {t("Edit")}
             </Link>
             <button
-              onClick={toggleActive}
+              type="button"
+              onClick={() => void toggleActive(campaign)}
               disabled={busy}
               className={`rounded border px-3 py-1.5 text-sm disabled:opacity-50 ${
                 campaign.isActive
@@ -332,19 +416,67 @@ export default function CampaignDetailPage() {
             >
               {campaign.isActive ? t("Stop") : t("Resume")}
             </button>
+            <ActionMenu
+              subject={campaign.name}
+              actions={[
+                ...(postUrl
+                  ? [
+                      {
+                        label: copied ? t("Copied!") : t("Copy URL"),
+                        keepOpen: true,
+                        onSelect: () => void copyPostUrl(postUrl),
+                      },
+                    ]
+                  : []),
+                { label: t("Duplicate"), onSelect: () => void duplicate() },
+                { label: t("Delete"), danger: true, onSelect: remove },
+              ]}
+            />
           </div>
         </div>
 
+        {actionFailed && (
+          <p role="alert" className="text-sm text-error">
+            {t("That did not work. Please try again.")}
+          </p>
+        )}
+
         {tab === "insights" && (
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-            {metrics.map((m) => (
-              <div key={m.label} className="panel rounded p-4">
-                <p className="text-sm text-muted">{m.label}</p>
-                <p className="mt-1 text-2xl font-semibold text-foreground">
-                  {m.value}
-                </p>
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+              <StatCard
+                label={t("Sends")}
+                value={analytics.sent.toLocaleString(locale)}
+                note={t("{count} runs", { count: campaign._count.deliveryLogs.toLocaleString(locale) })}
+              />
+              <StatCard
+                label={t("Failed")}
+                value={analytics.failed.toLocaleString(locale)}
+                note={t("{count} skipped", { count: analytics.skipped.toLocaleString(locale) })}
+              />
+              <StatCard
+                label={t("Clicks")}
+                value={analytics.clicks.toLocaleString(locale)}
+              />
+              <StatCard label={t("CTR")} value={`${analytics.ctr}%`} />
+            </div>
+            {analytics.topKeywords.length > 0 && (
+              <div className="panel rounded p-4">
+                <h2 className="mb-2 text-sm font-semibold text-foreground">
+                  {t("Top Keywords")}
+                </h2>
+                <ul className="space-y-1.5 text-sm">
+                  {analytics.topKeywords.map(({ keyword, count }) => (
+                    <li key={keyword} className="flex justify-between gap-3">
+                      <span className="truncate text-foreground">{keyword}</span>
+                      <span className="tabular-nums text-muted">
+                        {count.toLocaleString(locale)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
               </div>
-            ))}
+            )}
           </div>
         )}
 
@@ -387,6 +519,37 @@ export default function CampaignDetailPage() {
           </div>
         )}
       </div>
+
+      {postVideo && (
+        <dialog
+          ref={videoDialog}
+          aria-label={t("Campaign reel")}
+          // A click on the dialog itself is a click outside its content.
+          onClick={(event) => {
+            if (event.target === event.currentTarget) event.currentTarget.close();
+          }}
+          onClose={(event) => event.currentTarget.querySelector("video")?.pause()}
+          className="m-auto max-w-[95vw] rounded bg-black p-0 text-white backdrop:bg-black/80"
+        >
+          <div className="flex justify-end p-2">
+            <button
+              type="button"
+              onClick={() => videoDialog.current?.close()}
+              className="rounded px-3 py-1.5 text-sm hover:bg-white/10"
+            >
+              {t("Close")}
+            </button>
+          </div>
+          <video
+            src={postVideo}
+            controls
+            loop
+            playsInline
+            preload="none"
+            className="max-h-[80vh] max-w-full"
+          />
+        </dialog>
+      )}
     </div>
   );
 }
@@ -419,6 +582,8 @@ function TabButton({
 }) {
   return (
     <button
+      type="button"
+      aria-pressed={active}
       onClick={onClick}
       className={`border-b-2 pb-2 text-sm font-medium ${
         active

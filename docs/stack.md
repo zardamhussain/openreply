@@ -30,7 +30,7 @@ For the step-by-step setup, see [setup.md](setup.md).
   `is_user_follow_business` checks. **Must stay always-on**, so it cannot run on
   Vercel — it needs an always-on host.
 - **PostgreSQL**: campaigns, DM logs, accounts, sessions, tracked links, click events,
-  and the saved copy of Overview and Inbox data (see below).
+  and the saved copy of the Instagram results and Inbox data (see below).
 - **Redis**: the BullMQ send queue and the per-account rate limiter. Must speak the
   native Redis protocol over TCP (an HTTP-only Redis will not work with BullMQ).
 
@@ -38,12 +38,12 @@ The web app and the worker must share the same `DATABASE_URL`, `REDIS_URL`, and
 `ENCRYPTION_KEY`. The web app stores the encrypted Instagram token; the worker
 decrypts it to send. Different keys mean every send fails to decrypt.
 
-## Saved Overview and Inbox data
+## Saved Instagram results and Inbox data
 
-Overview and Inbox answer from the `ProviderSnapshot` table, so they open at once
+The Instagram part of Home and the Inbox answer from the `ProviderSnapshot` table, so they open at once
 even when Instagram or Zernio is slow or failing. `lib/provider-data/` holds it all.
 
-- **Refresh**: a page that reads data past its age (Inbox 1 minute, Overview 15
+- **Refresh**: a page that reads data past its age (Inbox 1 minute, Home 15
   minutes) queues a job on the `provider-refresh` BullMQ queue. The worker runs it,
   apart from the DM queue. One job per account and view, however many tabs ask.
 - **New messages**: webhooks and sent replies are written into the saved copy

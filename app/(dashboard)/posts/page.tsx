@@ -15,10 +15,11 @@ import {
   field,
   button,
   primary,
-  label,
   PostLink,
   MediaPreview,
 } from "@/components/posts/post-elements";
+import PostFilters from "@/components/posts/post-filters";
+import { getI18n } from "@/lib/i18n/server";
 
 type Query = Record<string, string | undefined>;
 const views = [
@@ -28,7 +29,7 @@ const views = [
   "Scheduled",
   "Published",
   "Failed",
-];
+] as const;
 const viewStatus: Record<string, string> = {
   Drafts: "DRAFT",
   Scheduled: "SCHEDULED",
@@ -43,6 +44,7 @@ export default async function Posts({
 }) {
   const context = await getCurrentWorkspaceContext();
   if (!context) redirect("/login");
+  const { t, label, locale } = await getI18n();
   const query = await searchParams;
   const view = query.view ?? "All posts",
     calendar = view === "Calendar",
@@ -90,6 +92,15 @@ export default async function Posts({
           );
       }
     }
+  // A tab sets the status itself, and the calendar sets the dates.
+  const activeFilters = [
+    query.platform,
+    query.status !== viewStatus[view] && query.status,
+    query.campaign,
+    query.account,
+    !calendar && filters.get("from"),
+    !calendar && filters.get("to"),
+  ].filter(Boolean).length;
   const [data, accounts] = await Promise.all([
     listPosts(context.workspaceId, filters),
     prisma.socialAccount.findMany({
@@ -102,85 +113,116 @@ export default async function Posts({
   if (week) previous.setUTCDate(start.getUTCDate() - 7);
   else previous.setUTCMonth(start.getUTCMonth() - 1);
   return (
-    <main className="space-y-6">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <nav className="flex flex-wrap gap-2">
+    <div className="space-y-6">
+      <header className="flex flex-wrap items-center gap-2">
+        <nav
+          aria-label={t("Posts")}
+          className="flex basis-full flex-wrap gap-1 lg:mr-auto lg:basis-auto"
+        >
           {views.map((v) => (
             <Link
               key={v}
               aria-current={v === view ? "page" : undefined}
-              className={button + (v === view ? " bg-surface-hover" : "")}
+              className={
+                "rounded px-3 py-2 text-sm " +
+                (v === view
+                  ? "bg-surface-hover font-medium text-foreground"
+                  : "text-muted hover:bg-surface-hover hover:text-foreground")
+              }
               href={href({ view: v, status: "" })}
             >
-              {v}
+              {t(v)}
             </Link>
           ))}
         </nav>
-        {edit && (
-          <Link href="/posts/new" className={primary}>
-            Create post
-          </Link>
-        )}
-      </header>
-      <form className="flex flex-wrap items-end gap-2">
-        <input type="hidden" name="view" value={view} />
-        {["period", "date"].map((k) => (
-          <input key={k} type="hidden" name={k} value={query[k] ?? ""} />
-        ))}
-        {[
-          ["platform", "Platform", ["INSTAGRAM", "THREADS", "YOUTUBE"]],
-          ["status", "Publishing status", Object.values(PublishingStatus)],
-          ["campaign", "Campaign status", Object.values(ActivationStatus)],
-        ].map(([k, title, values]) => (
-          <label className="text-xs" key={String(k)}>
-            {title}
+        {/* The key resets the fields, and closes the form, on every new view. */}
+        <PostFilters
+          key={params.toString()}
+          activeCount={activeFilters}
+          clearHref={href({
+            platform: "",
+            status: "",
+            campaign: "",
+            account: "",
+            from: "",
+            to: "",
+          })}
+        >
+          <input type="hidden" name="view" value={view} />
+          {["period", "date"].map(
+            (k) =>
+              query[k] && (
+                <input key={k} type="hidden" name={k} value={query[k]} />
+              ),
+          )}
+          {(
+            [
+              ["platform", t("Platform"), ["INSTAGRAM", "THREADS", "YOUTUBE"]],
+              [
+                "status",
+                t("Publishing status"),
+                Object.values(PublishingStatus),
+              ],
+              ["campaign", t("Campaign status"), Object.values(ActivationStatus)],
+            ] as const
+          ).map(([k, title, values]) => (
+            <label className="text-xs text-muted" key={k}>
+              {title}
+              <select
+                className={field + " mt-1 block w-full text-foreground"}
+                name={k}
+                defaultValue={
+                  query[k] ?? (k === "status" ? viewStatus[view] : "") ?? ""
+                }
+              >
+                <option value="">{t("All")}</option>
+                {values.map((v) => (
+                  <option key={v} value={v}>
+                    {label(v)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ))}
+          <label className="text-xs text-muted">
+            {t("Account")}
             <select
-              className={field + " block"}
-              name={String(k)}
-              defaultValue={
-                query[String(k)] ??
-                (k === "status" ? viewStatus[view] : "") ??
-                ""
-              }
+              className={field + " mt-1 block w-full text-foreground"}
+              name="account"
+              defaultValue={query.account ?? ""}
             >
-              <option value="">All</option>
-              {(values as string[]).map((v) => (
-                <option key={v} value={v}>
-                  {label(v)}
+              <option value="">{t("All")}</option>
+              {accounts.map((a) => (
+                <option key={a.id} value={a.id}>
+                  @{a.username} · {label(a.platform)}
                 </option>
               ))}
             </select>
           </label>
-        ))}
-        <label className="text-xs">
-          Account
-          <select
-            className={field + " block"}
-            name="account"
-            defaultValue={query.account ?? ""}
-          >
-            <option value="">All</option>
-            {accounts.map((a) => (
-              <option key={a.id} value={a.id}>
-                @{a.username} · {label(a.platform)}
-              </option>
+          {!calendar &&
+            (
+              [
+                ["from", t("From")],
+                ["to", t("To")],
+              ] as const
+            ).map(([k, title]) => (
+              <label className="text-xs text-muted" key={k}>
+                {title} (UTC)
+                <input
+                  className={field + " mt-1 block w-full text-foreground"}
+                  name={k}
+                  type="date"
+                  defaultValue={query[k]}
+                />
+              </label>
             ))}
-          </select>
-        </label>
-        {!calendar &&
-          ["from", "to"].map((k) => (
-            <label className="text-xs" key={k}>
-              {label(k)} (UTC)
-              <input
-                className={field + " block"}
-                name={k}
-                type="date"
-                defaultValue={query[k]}
-              />
-            </label>
-          ))}
-        <button className={button}>Apply filters</button>
-      </form>
+        </PostFilters>
+        {edit && (
+          <Link href="/posts/new" className={primary}>
+            {t("Create post")}
+          </Link>
+        )}
+      </header>
       {calendar ? (
         <section className="panel rounded p-4">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
@@ -188,10 +230,10 @@ export default async function Posts({
               className={button}
               href={href({ date: previous.toISOString().slice(0, 10) })}
             >
-              Previous
+              {t("Previous")}
             </Link>
             <h2 className="font-semibold">
-              {start.toLocaleDateString("en", {
+              {start.toLocaleDateString(locale, {
                 month: "long",
                 year: "numeric",
                 ...(week ? { day: "numeric" } : {}),
@@ -203,19 +245,19 @@ export default async function Posts({
               className={button}
               href={href({ period: week ? "month" : "week" })}
             >
-              {week ? "Month" : "Week"}
+              {week ? t("Month") : t("Week")}
             </Link>
             <Link
               className={button}
               href={href({ date: end.toISOString().slice(0, 10) })}
             >
-              Next
+              {t("Next")}
             </Link>
           </div>
           <div className="grid grid-cols-7 overflow-x-auto text-xs">
             {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((v) => (
               <b key={v} className="p-1">
-                {v}
+                {label(v)}
               </b>
             ))}
             {Array.from({ length: (start.getUTCDay() + 6) % 7 }, (_, i) => (
@@ -230,7 +272,7 @@ export default async function Posts({
                   <div key={iso} className="min-h-20 border border-border p-1">
                     {edit ? (
                       <Link
-                        aria-label={"Create post for " + iso}
+                        aria-label={t("Create post for {date}", { date: iso })}
                         href={"/posts/new?date=" + iso}
                       >
                         {day.getUTCDate()} +
@@ -242,20 +284,20 @@ export default async function Posts({
                       .filter(
                         (p) =>
                           p.scheduledAt?.toISOString().startsWith(iso) ||
-                          p.targets.some((t) =>
-                            t.publishedAt?.toISOString().startsWith(iso),
+                          p.targets.some((target) =>
+                            target.publishedAt?.toISOString().startsWith(iso),
                           ),
                       )
                       .map((p) => (
                         <div key={p.id} className="my-1 break-words">
                           <PostLink id={p.id}>
-                            {p.caption.slice(0, 32) || "Media post"}
+                            {p.caption.slice(0, 32) || t("Media post")}
                           </PostLink>
-                          {p.targets.map((t) => (
-                            <p key={t.id}>
-                              {label(t.platform)} ·{" "}
-                              {label(publishingStatus(t, p.scheduledAt))} ·{" "}
-                              {label(t.campaignStatus)}
+                          {p.targets.map((target) => (
+                            <p key={target.id}>
+                              {label(target.platform)} ·{" "}
+                              {label(publishingStatus(target, p.scheduledAt))} ·{" "}
+                              {label(target.campaignStatus)}
                             </p>
                           ))}
                         </div>
@@ -270,7 +312,7 @@ export default async function Posts({
         <div className="space-y-3">
           {!data.posts.length && (
             <p className="panel rounded p-8 text-center">
-              No posts match this view.
+              {t("No posts match this view.")}
             </p>
           )}
           {data.posts.map((p) => (
@@ -285,32 +327,36 @@ export default async function Posts({
               )}
               <div className="min-w-0 flex-1">
                 <PostLink id={p.id}>
-                  {p.caption.slice(0, 100) || "Media post"}
+                  {p.caption.slice(0, 100) || t("Media post")}
                 </PostLink>
                 <p className="text-sm text-muted">
                   {label(
                     getPostStatus(
-                      p.targets.map((t) => publishingStatus(t, p.scheduledAt)),
+                      p.targets.map((target) =>
+                        publishingStatus(target, p.scheduledAt),
+                      ),
                     ),
                   )}{" "}
                   ·{" "}
-                  {(p.scheduledAt ?? p.createdAt).toLocaleString("en", {
+                  {(p.scheduledAt ?? p.createdAt).toLocaleString(locale, {
                     timeZone: p.timezone,
                   })}{" "}
                   {p.timezone}
                 </p>
-                {p.targets.map((t) => (
-                  <p key={t.id} className="mt-1 text-sm">
-                    @{t.socialAccount?.username ?? "Disconnected"} ·{" "}
-                    {label(t.platform)} ·{" "}
-                    {label(publishingStatus(t, p.scheduledAt))} · Campaign{" "}
-                    {label(t.campaignStatus)}{" "}
-                    {t.postUrl && (
-                      <a className="underline" href={t.postUrl}>
-                        View post
+                {p.targets.map((target) => (
+                  <p key={target.id} className="mt-1 text-sm">
+                    @{target.socialAccount?.username ?? t("Disconnected")} ·{" "}
+                    {label(target.platform)} ·{" "}
+                    {label(publishingStatus(target, p.scheduledAt))} ·{" "}
+                    {t("Campaign: {status}", {
+                      status: label(target.campaignStatus),
+                    })}{" "}
+                    {target.postUrl && (
+                      <a className="underline" href={target.postUrl}>
+                        {t("View post")}
                       </a>
                     )}{" "}
-                    {t.lastError ?? t.campaignError}
+                    {target.lastError ?? target.campaignError}
                   </p>
                 ))}
               </div>
@@ -324,7 +370,7 @@ export default async function Posts({
             className={button}
             href={href({ page: String(Number(query.page) - 1) })}
           >
-            Previous results
+            {t("Previous results")}
           </Link>
         )}
         {data.hasMore && (
@@ -332,10 +378,10 @@ export default async function Posts({
             className={button}
             href={href({ page: String(Number(query.page ?? 1) + 1) })}
           >
-            More results
+            {t("More results")}
           </Link>
         )}
       </nav>
-    </main>
+    </div>
   );
 }

@@ -1,7 +1,9 @@
 # Interface languages
 
-OpenReply defaults to English. Choose **English**, **繁體中文**, **Português (Brasil)** or **Русский** in the dashboard
-sidebar, under **Settings → Interface language**, or on the sign-in screen.
+OpenReply defaults to English. Choose **English**, **繁體中文**, **Português (Brasil)** or **Русский** under
+**Settings → Interface language** or on the sign-in screen. To find it in a
+language you cannot read: Settings is the menu item with a gear, and the
+language is the first section there, marked with a globe.
 The choice is stored in a browser cookie for one year and applies to the
 dashboard, sign-in screens, workspace invitations, and shared campaign reports.
 
@@ -54,5 +56,5 @@ labels. For browser verification:
    route: the selected language, labels, and dates should remain consistent.
 3. In the campaign editor, change a message and toggle an option without saving.
    Switch languages: both draft values and the selected post should remain.
-4. Switch back to English, including on a narrow viewport using the sidebar.
+4. Switch back to English, including on a narrow viewport.
 5. Visit a public marketing page: it should remain English.

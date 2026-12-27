@@ -38,6 +38,7 @@ export default function DashboardShell({
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <TopBar
           onMenuClick={() => setSidebarOpen(true)}
+          menuOpen={sidebarOpen}
           accountUsername={accountUsername}
           accountCount={accountCount}
         />
