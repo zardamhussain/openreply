@@ -349,6 +349,7 @@ model DeliveryLog {
 
   @@unique([automationId, commentId])
   @@index([workspaceId])
+  @@index([workspaceId, createdAt])
   @@index([automationId])
   @@index([socialAccountId])
   @@index([status])
