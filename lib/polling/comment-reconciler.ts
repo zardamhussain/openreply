@@ -16,6 +16,11 @@
  * handled comments. Each sweep is capped so it can never flood the comment API
  * (which Instagram rate-limits aggressively, error 368).
  *
+ * Reads are the scarce part: Zernio allows a workspace 60 requests a minute, and
+ * replies and page loads need them too. So a post is read once for all its
+ * campaigns, quiet posts are read less often than active ones, and the sweep
+ * keeps to a share of the limit (see sweep-schedule.ts and rate-window.ts).
+ *
  * It runs on an interval in the worker process because Vercel's free crons only
  * fire once a day. Matching and sending reuse the worker's processComment, so
  * rate limiting and logging behave exactly as for webhook-delivered comments.
@@ -33,6 +38,9 @@ import {
   getRecentMediaComments,
   getUserMedia,
   MetaApiError,
+  PermissionError,
+  RateLimitError,
+  TokenExpiredError,
   type InstagramComment,
 } from "@/lib/instagram/provider";
 import {
@@ -44,15 +52,48 @@ import {
   noteSweepFailure,
   writeSweepFailures,
 } from "@/lib/polling/sweep-failures";
+import {
+  duePosts,
+  forgetPosts,
+  readSchedule,
+  saveFeed,
+  savePostCheck,
+} from "@/lib/polling/sweep-schedule";
+import { ZernioApiError, ZernioRateLimitError } from "@/lib/zernio/client";
+import { takeZernioCall } from "@/lib/zernio/rate-window";
 
 // Only consider comments from the last few days — older ones are outside
 // Instagram's private-reply window anyway, so a DM to them would just fail.
 const LOOKBACK_HOURS = Number(process.env.COMMENT_POLL_LOOKBACK_HOURS ?? 72);
-// Hard cap on how many new comments a single campaign can enqueue per sweep, so
+// Hard cap on how many new comments a single post can enqueue per check, so
 // a viral post drains gradually instead of bursting into the comment API.
 const MAX_NEW_PER_SWEEP = Number(process.env.COMMENT_POLL_MAX_PER_SWEEP ?? 30);
 // For "any post" campaigns, how many recent posts to scan.
 const RECENT_MEDIA_LIMIT = 10;
+
+// How often a new post, or one with recent comments, is checked.
+const POLL_INTERVAL_MS = Number(process.env.COMMENT_POLL_INTERVAL_MS ?? 300_000);
+// Zernio answers comment reads from a cache for up to 10 minutes, so asking
+// again sooner costs a call and finds nothing.
+const ZERNIO_CACHE_MS = 10 * 60_000;
+// Every other post.
+const QUIET_INTERVAL_MS = Number(
+  process.env.COMMENT_POLL_QUIET_INTERVAL_MS ?? 30 * 60_000
+);
+// Zernio also allows only 1,800 comment reads an hour per workspace owner. This
+// stays under it however large the per-minute limit is.
+const MAX_READS_PER_MINUTE = 24;
+// An account's turn ends here, so slow answers cannot hold up the next sweep.
+const ACCOUNT_TURN_MS = 45_000;
+const AD_MEDIA_MAX_AGE_MS = 5 * 60_000;
+
+/** The part of Zernio's limit the sweep may use, from 1% to 50%. */
+export function sweepShare(
+  value: string | undefined = process.env.COMMENT_POLL_LIMIT_SHARE
+): number {
+  const percent = Number(value || 25);
+  return percent >= 1 && percent <= 50 ? percent / 100 : 0.25;
+}
 
 interface SweepStat {
   campaign: string;
@@ -70,9 +111,17 @@ function errMessage(error: unknown): string {
   return "Unknown error";
 }
 
-/** One reconciliation pass across every active campaign. */
-export async function reconcileComments(campaignId?: string): Promise<void> {
-  const automations = await prisma.automation.findMany({
+/** Asking again soon will not help: the post is gone or access was lost. */
+function isLasting(error: unknown): boolean {
+  return (
+    error instanceof TokenExpiredError ||
+    error instanceof PermissionError ||
+    (error instanceof ZernioApiError && error.code < 500)
+  );
+}
+
+function findCampaigns(campaignId?: string) {
+  return prisma.automation.findMany({
     // Only Instagram campaigns: this pass polls Instagram comments. A Threads
     // campaign is answered from the Threads webhook, not from here.
     where: { ...(campaignId ? { id: campaignId } : {}), isActive: true, socialAccount: { platform: "INSTAGRAM" } },
@@ -102,237 +151,363 @@ export async function reconcileComments(campaignId?: string): Promise<void> {
       },
     },
   });
-
-  const sinceMs = Date.now() - LOOKBACK_HOURS * 60 * 60 * 1000;
-  const tokenCache = new Map<string, InstagramContext | null>();
-  const adMedia = await adMediaFor(
-    automations.flatMap((a) => (a.postId ? [a.postId] : []))
-  );
-
-  for (const automation of automations) {
-    const stat = await sweepCampaign({
-      automation: automation,
-      sinceMs: sinceMs,
-      tokenCache: tokenCache,
-      adMedia,
-    }).catch(
-      (error): SweepStat => ({
-        campaign: automation.name,
-        keywords: automation.keywords.join(","),
-        matched: 0,
-        alreadyReplied: 0,
-        enqueued: 0,
-        errors: [errMessage(error)],
-      })
-    );
-    if (stat.enqueued > 0) {
-      await recordSweep(automation.workspaceId, stat);
-    } else {
-      for (const error of stat.errors) {
-        noteSweepFailure({
-          workspaceId: automation.workspaceId,
-          accountId: automation.socialAccount.id,
-          username: automation.socialAccount.username,
-          campaignId: automation.id,
-          error,
-        });
-      }
-    }
-    if (campaignId && stat.errors.length) {
-      await writeSweepFailures();
-      throw new Error("Instagram comment reconciliation needs another attempt.");
-    }
-  }
-  await writeSweepFailures();
 }
 
-async function sweepCampaign({
-  automation,
-  sinceMs,
-  tokenCache,
-  adMedia,
-}: {
-  automation: {
-    id: string;
-    name: string;
-    createdAt: Date;
-    scheduledTarget?: { post: { createdAt: Date }; nativePostId: string | null; socialAccountId: string | null } | null;
-    postId: string | null;
-    matchAnyPost: boolean;
-    matchAnyWord: boolean;
-    keywords: string[];
-    wholeWordMatch: boolean;
-    publicReplyEnabled: boolean;
-    socialAccount: {
-      id: string;
-      platformUserId: string;
-      username: string;
-      accessToken: string;
-      provider: "META" | "ZERNIO";
-      workspaceId: string;
-      zernioAccountId: string | null;
-      zernioConnectionId: string | null;
-    };
-  };
-  sinceMs: number;
-  tokenCache: Map<string, InstagramContext | null>;
-  adMedia: Map<string, string[]>;
-}): Promise<SweepStat> {
-  const account = automation.socialAccount;
+type Campaign = Awaited<ReturnType<typeof findCampaigns>>[number];
+
+/** One post or ad to read, for every campaign that covers it. */
+interface PostToCheck {
+  mediaId: string;
+  /** When `mediaId` is an ad, the post it was made from. */
+  originalMediaId?: string;
+  campaigns: Campaign[];
+  newestCampaign: number;
+}
+
+/** Comments from before this are not the campaign's to answer. */
+function campaignStart(campaign: Campaign): number {
   // If the campaign is later manually moved, restore its ordinary lookback.
-  const target = automation.scheduledTarget;
-  const start = target?.socialAccountId === account.id && target.nativePostId === automation.postId
-    ? target.post.createdAt : automation.createdAt;
+  const target = campaign.scheduledTarget;
+  return target?.socialAccountId === campaign.socialAccount.id && target.nativePostId === campaign.postId
+    ? target.post.createdAt.getTime() : campaign.createdAt.getTime();
+}
+
+function postsToCheck(
+  campaigns: Campaign[],
+  adMedia: Map<string, string[]>,
+  feed: string[]
+): PostToCheck[] {
+  const posts = new Map<string, PostToCheck>();
+  function add(mediaId: string, campaign: Campaign, originalMediaId?: string) {
+    let post = posts.get(mediaId);
+    if (!post) {
+      post = { mediaId, campaigns: [], newestCampaign: 0 };
+      posts.set(mediaId, post);
+    }
+    post.campaigns.push(campaign);
+    post.originalMediaId ??= originalMediaId;
+    post.newestCampaign = Math.max(post.newestCampaign, campaign.createdAt.getTime());
+  }
+  for (const campaign of campaigns) {
+    // Which media this campaign covers: its own post, or the recent feed if it
+    // matches any post.
+    if (campaign.postId) {
+      add(campaign.postId, campaign);
+      for (const ad of adMedia.get(campaign.postId) ?? [])
+        add(ad, campaign, campaign.postId);
+    } else if (campaign.matchAnyPost) {
+      for (const mediaId of feed) add(mediaId, campaign);
+    }
+  }
+  return [...posts.values()];
+}
+
+let knownAds: { at: number; adMedia: Map<string, string[]> } | null = null;
+
+/** Accounts whose provider answered "too many requests", until when. */
+const pausedUntil = new Map<string, number>();
+
+/**
+ * One sweep: checks the posts that are due, within the sweep's share of the
+ * provider's limit. What does not fit stays due and leads the next sweep.
+ *
+ * With `campaignId` it checks that campaign's post now, whatever the schedule
+ * and share say, and throws if it could not. That is used once per scheduled
+ * post, to answer comments left before its campaign existed.
+ */
+export async function reconcileComments(campaignId?: string): Promise<void> {
+  const campaigns = await findCampaigns(campaignId);
+  const postIds = campaigns.flatMap((c) => (c.postId ? [c.postId] : []));
+
+  let adMedia: Map<string, string[]>;
+  if (campaignId) {
+    adMedia = await adMediaFor(postIds);
+  } else {
+    if (!knownAds || Date.now() - knownAds.at >= AD_MEDIA_MAX_AGE_MS)
+      knownAds = { at: Date.now(), adMedia: await adMediaFor(postIds) };
+    adMedia = knownAds.adMedia;
+  }
+
+  const byAccount = new Map<string, Campaign[]>();
+  for (const campaign of campaigns) {
+    const id = campaign.socialAccount.id;
+    byAccount.set(id, [...(byAccount.get(id) ?? []), campaign]);
+  }
+
+  // Side by side, so one slow account does not use up the others' time.
+  const complete = await Promise.all(
+    [...byAccount.values()].map((group) =>
+      sweepAccount({ campaigns: group, adMedia, now: Boolean(campaignId) }).catch(
+        (error) => {
+          noteFailure(group, errMessage(error));
+          return false;
+        }
+      )
+    )
+  );
+  await writeSweepFailures();
+  if (campaignId && complete.includes(false))
+    throw new Error("Instagram comment reconciliation needs another attempt.");
+}
+
+function noteFailure(campaigns: Campaign[], error: string) {
+  for (const campaign of campaigns)
+    noteSweepFailure({
+      workspaceId: campaign.workspaceId,
+      accountId: campaign.socialAccount.id,
+      username: campaign.socialAccount.username,
+      campaignId: campaign.id,
+      error,
+    });
+}
+
+/** Returns false if something could not be read. */
+async function sweepAccount({
+  campaigns,
+  adMedia,
+  now: runNow,
+}: {
+  campaigns: Campaign[];
+  adMedia: Map<string, string[]>;
+  now: boolean;
+}): Promise<boolean> {
+  const account = campaigns[0].socialAccount;
+  const startedAt = Date.now();
+  if (!runNow && (pausedUntil.get(account.id) ?? 0) > startedAt) return true;
+
+  const activeInterval =
+    account.provider === "ZERNIO"
+      ? Math.max(POLL_INTERVAL_MS, ZERNIO_CACHE_MS)
+      : POLL_INTERVAL_MS;
+  const quietInterval = Math.max(QUIET_INTERVAL_MS, activeInterval);
+  const schedule = await readSchedule(account.id);
+  const anyPost = campaigns.filter((c) => !c.postId && c.matchAnyPost);
+  let feed = schedule.feed?.ids ?? [];
+  const readFeed =
+    anyPost.length > 0 &&
+    (runNow || !schedule.feed || startedAt - schedule.feed.at >= activeInterval);
+
+  function due() {
+    const posts = postsToCheck(campaigns, adMedia, feed);
+    return runNow ? posts : duePosts(posts, schedule.posts, startedAt);
+  }
+  if (!readFeed && due().length === 0) return true;
+
+  let context: InstagramContext;
+  try {
+    context = await createInstagramContext(account);
+  } catch {
+    noteFailure(campaigns, "Failed to decrypt access token");
+    return false;
+  }
+
+  const mayCall = async (finishing: boolean) =>
+    runNow ||
+    context.provider !== "ZERNIO" ||
+    takeZernioCall({
+      apiKey: context.apiKey,
+      purpose: "comment-sweep",
+      share: sweepShare(),
+      maxPerMinute: MAX_READS_PER_MINUTE,
+      finishing,
+    });
+
+  /** Logs the failure. Returns true when the account must stop for now. */
+  function failed(error: unknown, affected: Campaign[], what: string): boolean {
+    noteFailure(affected, `${what}: ${errMessage(error)}`);
+    if (!(error instanceof RateLimitError)) return false;
+    const wait =
+      error instanceof ZernioRateLimitError
+        ? (error.retryAfterMs ?? 60_000)
+        : POLL_INTERVAL_MS;
+    pausedUntil.set(account.id, Date.now() + wait);
+    return true;
+  }
+
+  let complete = true;
+  if (readFeed) {
+    if (!(await mayCall(false))) return true;
+    try {
+      const media = await getUserMedia({ context, limit: RECENT_MEDIA_LIMIT });
+      feed = media.map((m) => m.id);
+    } catch (error) {
+      complete = false;
+      if (failed(error, anyPost, "Media list")) return false;
+    }
+    await saveFeed(account.id, feed);
+  }
+
+  if (!runNow) {
+    const covered = new Set(
+      postsToCheck(campaigns, adMedia, feed).map((post) => post.mediaId)
+    );
+    await forgetPosts(
+      account.id,
+      [...schedule.posts.keys()].filter((id) => !covered.has(id))
+    );
+  }
+
+  for (const post of due()) {
+    if (!runNow && Date.now() - startedAt > ACCOUNT_TURN_MS) break;
+    if (!(await mayCall(false))) break;
+
+    const lookback = Date.now() - LOOKBACK_HOURS * 60 * 60 * 1000;
+    const sinceMs = Math.max(
+      lookback,
+      Math.min(...post.campaigns.map(campaignStart))
+    );
+    const checkedAt = Date.now();
+    let readAll = true;
+    let comments: InstagramComment[];
+    try {
+      comments = await getRecentMediaComments({
+        context,
+        mediaId: post.mediaId,
+        sinceMs,
+        mayReadMore: async () => (readAll = await mayCall(true)),
+      });
+    } catch (error) {
+      complete = false;
+      if (failed(error, post.campaigns, `Comments ${post.mediaId}`)) break;
+      await savePostCheck(account.id, post.mediaId, {
+        at: checkedAt,
+        every: isLasting(error) ? quietInterval : activeInterval,
+      });
+      continue;
+    }
+
+    const more = await answerComments(post, comments);
+    const active = comments.length > 0 || sinceMs > lookback;
+    await savePostCheck(account.id, post.mediaId, {
+      at: checkedAt,
+      every:
+        more || !readAll
+          ? POLL_INTERVAL_MS
+          : active
+            ? activeInterval
+            : quietInterval,
+    });
+    if (!readAll) break;
+  }
+  return complete;
+}
+
+/**
+ * Queues the comments that still need an answer from one of the post's
+ * campaigns, each once: the worker matches it against all of them. Returns true
+ * if the cap left some for later.
+ */
+async function answerComments(
+  post: PostToCheck,
+  comments: InstagramComment[]
+): Promise<boolean> {
+  const { mediaId, campaigns } = post;
+  const account = campaigns[0].socialAccount;
   const ownerUsername = account.username.trim().toLowerCase();
   const isOwnAuthor = (author: InstagramComment["from"]) =>
     author?.id === account.platformUserId ||
     (Boolean(ownerUsername) && author?.username?.trim().toLowerCase() === ownerUsername);
   const stat: SweepStat = {
-    campaign: automation.name,
-    keywords: automation.matchAnyWord
-      ? "(any word)"
-      : automation.keywords.join(","),
+    campaign: campaigns.map((c) => c.name).join(", "),
+    keywords: campaigns
+      .map((c) => (c.matchAnyWord ? "(any word)" : c.keywords.join(",")))
+      .join("; "),
     matched: 0,
     alreadyReplied: 0,
     enqueued: 0,
     errors: [],
   };
 
-  // Decrypt the account token once per sweep.
-  let accessToken = tokenCache.get(account.id);
-  if (accessToken === undefined) {
-    try {
-      accessToken = await createInstagramContext(account);
-    } catch {
-      accessToken = null;
+  // Keep only comments that (a) aren't the account's own, (b) match the keyword
+  // of a campaign that existed by then, and (c) have no reply from the account
+  // owner yet.
+  const needsAction = comments.flatMap((comment) => {
+    if (!comment.from?.id || isOwnAuthor(comment.from)) return [];
+    const matching = campaigns.filter(
+      (campaign) =>
+        !(Date.parse(comment.timestamp) < campaignStart(campaign)) &&
+        (campaign.matchAnyWord ||
+          matchKeywords(
+            comment.text ?? "",
+            campaign.keywords,
+            campaign.wholeWordMatch
+          ).matched)
+    );
+    if (matching.length === 0) return [];
+    stat.matched += 1;
+    if ((comment.replies?.data ?? []).some((r) => isOwnAuthor(r.from))) {
+      stat.alreadyReplied += 1;
+      return [];
     }
-    tokenCache.set(account.id, accessToken);
-  }
-  if (!accessToken) {
-    stat.errors.push("Failed to decrypt access token");
-    return stat;
-  }
+    return [{ comment, matching }];
+  });
+  if (needsAction.length === 0) return false;
 
-  // Which media this campaign covers: its own post, or the recent feed if it
-  // matches any post.
-  const mediaIds: string[] = [];
-  if (automation.postId) {
-    mediaIds.push(automation.postId);
-    mediaIds.push(...(adMedia.get(automation.postId) ?? []));
-  } else if (automation.matchAnyPost) {
-    try {
-      const media = await getUserMedia({
-        context: accessToken,
-        limit: RECENT_MEDIA_LIMIT,
-      });
-      mediaIds.push(...media.map((m) => m.id));
-    } catch (error) {
-      stat.errors.push(`Media list: ${errMessage(error)}`);
-    }
-  }
-  if (mediaIds.length === 0) return stat;
+  // Second guard against races: skip comments the campaigns have already fully
+  // handled. "Fully handled" depends on the campaign: if it posts a public
+  // reply, the completion signal is publicReplySentAt (a DM alone is not
+  // enough — the reply still has to land); otherwise a SENT DM is enough. This
+  // is what lets a comment whose DM sent but whose public reply failed come
+  // back and retry the reply.
+  const logs = await prisma.deliveryLog.findMany({
+    where: {
+      automationId: { in: campaigns.map((c) => c.id) },
+      commentId: { in: needsAction.map(({ comment }) => comment.id) },
+    },
+    select: {
+      automationId: true,
+      commentId: true, status: true, attempts: true, errorMessage: true,
+      deliveryUnconfirmed: true, publicReplySentAt: true,
+      publicReplyDeliveryUnconfirmed: true,
+    },
+  });
+  const isHandled = (campaign: Campaign, commentId: string) => {
+    const log = logs.find(
+      (l) => l.automationId === campaign.id && l.commentId === commentId
+    );
+    if (!log) return false;
+    const dmStopped = log.status === "SENT" || log.status === "SKIPPED_PLAN_LIMIT" ||
+      log.deliveryUnconfirmed || log.attempts >= MAX_COMMENT_SEND_ATTEMPTS ||
+      (log.status === "FAILED" && hasLegacyUnconfirmedDelivery(log.errorMessage));
+    const replyStopped = !campaign.publicReplyEnabled ||
+      log.publicReplySentAt || log.publicReplyDeliveryUnconfirmed;
+    return dmStopped && Boolean(replyStopped);
+  };
+
+  // Oldest first, so whoever commented earliest gets answered first, capped.
+  const fresh = needsAction
+    .filter(({ comment, matching }) =>
+      matching.some((campaign) => !isHandled(campaign, comment.id))
+    )
+    .map(({ comment }) => comment)
+    .sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
 
   const queue = getDMQueue();
-
-  for (const mediaId of mediaIds) {
-    let comments: InstagramComment[];
-    try {
-      comments = await getRecentMediaComments({
-        context: accessToken,
-        mediaId: mediaId,
-        sinceMs: Math.max(sinceMs, start.getTime()),
-      });
-    } catch (error) {
-      stat.errors.push(`Comments ${mediaId}: ${errMessage(error)}`);
-      continue;
-    }
-
-    // Keep only comments that (a) aren't the account's own, (b) match the
-    // keyword, and (c) have no reply from the account owner yet.
-    const needsAction = comments.filter((c) => {
-      const authorId = c.from?.id;
-      if (!authorId || isOwnAuthor(c.from)) return false;
-
-      const matched = automation.matchAnyWord
-        ? true
-        : matchKeywords(
-            c.text ?? "",
-            automation.keywords,
-            automation.wholeWordMatch
-          ).matched;
-      if (!matched) return false;
-      stat.matched += 1;
-
-      const ownerReplied = (c.replies?.data ?? []).some((r) => isOwnAuthor(r.from));
-      if (ownerReplied) {
-        stat.alreadyReplied += 1;
-        return false;
-      }
-      return true;
+  for (const c of fresh.slice(0, MAX_NEW_PER_SWEEP)) {
+    // No deterministic jobId here: a retained completed/failed job from an
+    // earlier sweep would otherwise be treated as a duplicate and silently
+    // drop this add, so the comment would never be retried. Dedup is handled
+    // above and by the worker's atomic, durable per-leg claims. Send attempts
+    // are counted in DmLog across jobs, so a sweep cannot reset the budget.
+    await queue.add("process-comment", {
+      instagramAccountId: account.platformUserId,
+      accountConnectionId: account.id,
+      commentId: c.id,
+      commentText: c.text ?? "",
+      commenterId: c.from!.id,
+      commenterName: c.from?.username,
+      mediaId,
+      // When the sweep is looking at an ad, the campaign is bound to the post
+      // the ad was made from: without this the worker matches nothing and
+      // drops the comment, so the sweep would enqueue it again every time
+      // and never deliver it.
+      originalMediaId: post.originalMediaId,
+      source: "POLLING",
     });
-    if (needsAction.length === 0) continue;
-
-    // Second guard against races: skip comments this campaign has already fully
-    // handled. "Fully handled" depends on the campaign: if it posts a public
-    // reply, the completion signal is publicReplySentAt (a DM alone is not
-    // enough — the reply still has to land); otherwise a SENT DM is enough. This
-    // is what lets a comment whose DM sent but whose public reply failed come
-    // back and retry the reply.
-    const logs = await prisma.deliveryLog.findMany({
-      where: {
-        automationId: automation.id,
-        commentId: { in: needsAction.map((c) => c.id) },
-      },
-      select: {
-        commentId: true, status: true, attempts: true, errorMessage: true,
-        deliveryUnconfirmed: true, publicReplySentAt: true,
-        publicReplyDeliveryUnconfirmed: true,
-      },
-    });
-    const handledSet = new Set(logs.filter((log) => {
-      const dmStopped = log.status === "SENT" || log.status === "SKIPPED_PLAN_LIMIT" ||
-        log.deliveryUnconfirmed || log.attempts >= MAX_COMMENT_SEND_ATTEMPTS ||
-        (log.status === "FAILED" && hasLegacyUnconfirmedDelivery(log.errorMessage));
-      const replyStopped = !automation.publicReplyEnabled ||
-        log.publicReplySentAt || log.publicReplyDeliveryUnconfirmed;
-      return dmStopped && replyStopped;
-    }).map((log) => log.commentId));
-
-    // Oldest first, so whoever commented earliest gets answered first, capped.
-    const fresh = needsAction
-      .filter((c) => !handledSet.has(c.id))
-      .sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp))
-      .slice(0, MAX_NEW_PER_SWEEP);
-
-    for (const c of fresh) {
-      // No deterministic jobId here: a retained completed/failed job from an
-      // earlier sweep would otherwise be treated as a duplicate and silently
-      // drop this add, so the comment would never be retried. Dedup is handled
-      // above and by the worker's atomic, durable per-leg claims. Send attempts
-      // are counted in DmLog across jobs, so a sweep cannot reset the budget.
-      await queue.add("process-comment", {
-        instagramAccountId: account.platformUserId,
-        accountConnectionId: account.id,
-        commentId: c.id,
-        commentText: c.text ?? "",
-        commenterId: c.from!.id,
-        commenterName: c.from?.username,
-        mediaId,
-        // When the sweep is looking at an ad, the campaign is bound to the post
-        // the ad was made from: without this the worker matches nothing and
-        // drops the comment, so the sweep would enqueue it again every five
-        // minutes and never deliver it.
-        originalMediaId:
-          automation.postId && mediaId !== automation.postId
-            ? automation.postId
-            : undefined,
-        source: "POLLING",
-      });
-      stat.enqueued += 1;
-    }
+    stat.enqueued += 1;
   }
-
-  return stat;
+  if (stat.enqueued > 0) await recordSweep(campaigns[0].workspaceId, stat);
+  return fresh.length > MAX_NEW_PER_SWEEP;
 }
 
 /**
@@ -340,7 +515,7 @@ async function sweepCampaign({
  *
  * Asked once per sweep for every campaign's post together. The ids live inside
  * the JSON payload, so each call reads the whole WebhookEvent table; asking per
- * campaign meant hundreds of full reads every five minutes.
+ * campaign meant hundreds of full reads every sweep.
  *
  * Boosting a post gives it a second media id: comments left on the ad arrive
  * with the ad's `media.id` and the post's id in `original_media_id`. The sweep

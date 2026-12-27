@@ -5,6 +5,7 @@ import {
 } from "@/lib/meta/client";
 
 import { retryAfterMs } from "@/lib/posts/retry-after";
+import { noteZernioResponse } from "./rate-window";
 
 export class ZernioRateLimitError extends RateLimitError {
   constructor(message:string, public retryAfterMs?:number) { super(message); }
@@ -58,6 +59,13 @@ export async function zernioRequest<T>({
     signal: AbortSignal.timeout(30_000),
   }).catch(() => {
     throw new ZernioApiError(502);
+  });
+  noteZernioResponse({
+    apiKey,
+    path,
+    status: response.status,
+    headers: response.headers,
+    retryAfterMs: retryAfterMs(response.headers?.get("retry-after") ?? null),
   });
   // Responses can contain platform credentials. Only the HTTP classification is
   // safe to persist in job errors or return to the browser.

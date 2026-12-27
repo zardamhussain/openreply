@@ -15,11 +15,14 @@ export async function getRecentMediaComments({
   mediaId,
   sinceMs,
   max = 800,
+  mayReadMore,
 }: {
   context: InstagramContext;
   mediaId: string;
   sinceMs: number;
   max?: number;
+  /** Asked before each further Zernio page; false returns what was read so far. */
+  mayReadMore?: () => Promise<boolean>;
 }): Promise<meta.InstagramComment[]> {
   if (context.provider === "META")
     return meta.getRecentMediaComments(
@@ -55,7 +58,13 @@ export async function getRecentMediaComments({
     );
     cursor = page.pagination?.hasMore ? page.pagination.cursor : undefined;
     if (!cursor || seen.has(cursor)) break;
+    // Instagram's comments come newest first, so a page that reaches past the
+    // window is the last useful one. The order is not documented, so check it.
+    const times = page.comments.map((c) => Date.parse(c.createdTime));
+    const newestFirst = times.every((t, i) => i === 0 || t <= times[i - 1]);
+    if (newestFirst && times[times.length - 1] < sinceMs) break;
     seen.add(cursor);
+    if (results.length < max && mayReadMore && !(await mayReadMore())) break;
   } while (results.length < max);
   return results
     .filter((c) => !c.timestamp || Date.parse(c.timestamp) >= sinceMs)

@@ -5,9 +5,12 @@
  * at those media too or a webhook Meta never delivers is lost for good.
  */
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { mockPrisma, queueAdd, readComments } = vi.hoisted(() => ({
+import { fakeRedis } from "./helpers/fake-redis";
+
+const { mockPrisma, queueAdd, readComments, redis } = vi.hoisted(() => ({
+  redis: { current: undefined as unknown },
   mockPrisma: {
     $queryRaw: vi.fn(),
     automation: { findMany: vi.fn() },
@@ -19,6 +22,7 @@ const { mockPrisma, queueAdd, readComments } = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/queue/client", () => ({
   getDMQueue: () => ({ add: queueAdd }),
+  getRedisConnection: () => redis.current,
 }));
 vi.mock("@/lib/instagram/provider", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/instagram/provider")>()),
@@ -79,7 +83,15 @@ describe("adMediaFor", () => {
 });
 
 describe("comment polling does not recreate unsafe sends", () => {
+  let clock = Date.now();
+  afterAll(() => {
+    vi.useRealTimers();
+  });
   beforeEach(() => {
+    // Far enough apart that nothing remembered from the last test applies.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime((clock += 60 * 60_000));
+    redis.current = fakeRedis();
     queueAdd.mockReset();
     readComments.mockClear();
     mockPrisma.operationalEvent.create.mockResolvedValue({});
@@ -131,9 +143,10 @@ describe("comment polling does not recreate unsafe sends", () => {
     "leaves an unsafe old comment alone while continuing new comments: %j",
     async (state) => {
       mockPrisma.deliveryLog.findMany.mockResolvedValue([
-        { commentId: "old", publicReplySentAt: new Date(), ...state },
+        { automationId: "campaign", commentId: "old", publicReplySentAt: new Date(), ...state },
       ]);
       await reconcileComments();
+      vi.advanceTimersByTime(5 * 60_000);
       await reconcileComments();
       expect(queueAdd).toHaveBeenCalledTimes(2);
       for (const [, data] of queueAdd.mock.calls)
@@ -209,6 +222,7 @@ describe("comment polling does not recreate unsafe sends", () => {
     readComments.mockRejectedValue(new Error("HTTP 429"));
 
     await reconcileComments();
+    vi.advanceTimersByTime(5 * 60_000);
     await reconcileComments();
 
     expect(mockPrisma.operationalEvent.create).toHaveBeenCalledTimes(1);

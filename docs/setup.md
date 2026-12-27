@@ -134,8 +134,10 @@ Optional, for tuning the polling reconciler (defaults are fine to start):
 
 | Variable | Default | What it does |
 | --- | --- | --- |
-| `COMMENT_POLL_INTERVAL_MS` | `300000` | How often the worker sweeps for missed comments (5 min). |
-| `COMMENT_POLL_MAX_PER_SWEEP` | `30` | Max new comments each campaign acts on per sweep. Keep it conservative; higher gets closer to Instagram's rate limits. |
+| `COMMENT_POLL_INTERVAL_MS` | `300000` | How often the worker looks for missed comments on active posts: those with a campaign or comments from the lookback period (5 min). With Zernio it is never under 10 minutes, because Zernio caches comments that long. |
+| `COMMENT_POLL_QUIET_INTERVAL_MS` | `1800000` | How often it checks every other post (30 min). |
+| `COMMENT_POLL_LIMIT_SHARE` | `25` | The percentage of Zernio's requests per minute the sweep may use, from 1 to 50. It also stops while less than half of the limit is left. |
+| `COMMENT_POLL_MAX_PER_SWEEP` | `30` | Max new comments acted on per post each time it is checked. Keep it conservative; higher gets closer to Instagram's rate limits. |
 | `COMMENT_POLL_LOOKBACK_HOURS` | `72` | How far back a sweep considers comments. |
 
 The worker can also delete old rows from the `OperationalEvent` log. This is off until you turn it on, and deleted rows cannot be recovered.
