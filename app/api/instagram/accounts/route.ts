@@ -4,6 +4,17 @@ import { prisma } from "@/lib/db/client";
 
 export const runtime = "nodejs";
 
+/** What the inbox reads to fill its account picker. */
+export interface InstagramAccountsResponse {
+  instagramAccounts: {
+    id: string;
+    username: string;
+    platformUserId: string;
+    name: string | null;
+  }[];
+  selectedInstagramAccountId: string | null;
+}
+
 /**
  * The workspace's connected Instagram accounts — just enough for an account
  * selector. This is a single indexed query, unlike /api/dashboard/stats which
@@ -25,11 +36,9 @@ export async function GET() {
     select: { id: true, username: true, platformUserId: true, name: true },
   });
 
-  return NextResponse.json({
-    success: true,
-    data: {
-      instagramAccounts,
-      selectedInstagramAccountId: instagramAccounts[0]?.id ?? null,
-    },
-  });
+  const data: InstagramAccountsResponse = {
+    instagramAccounts,
+    selectedInstagramAccountId: instagramAccounts[0]?.id ?? null,
+  };
+  return NextResponse.json({ success: true, data });
 }

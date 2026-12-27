@@ -14,6 +14,7 @@ import type { Locale } from "@/lib/i18n";
 import { useI18n } from "@/lib/i18n/provider";
 import { useCallback, useEffect, useRef, useState } from "react";
 import AccountSelect, { type AccountOption } from "@/components/account-select";
+import { pickInboxAccount } from "@/lib/inbox-account";
 import { readCache, writeCache } from "@/lib/client-cache";
 import type { ConversationListItem } from "@/app/api/instagram/conversations/route";
 import type { ThreadMessage } from "@/app/api/instagram/conversations/[id]/route";
@@ -61,6 +62,8 @@ export default function InboxPage() {
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const conversationRequests = useRef(new Set<string>());
+  // The account on screen, so a slow reply for the previous one is not shown.
+  const shownAccount = useRef(selectedAccountId);
 
   const active = conversations.find((c) => c.id === activeId) ?? null;
 
@@ -72,16 +75,8 @@ export default function InboxPage() {
       .then((r) => r.json())
       .then((payload) => {
         if (!payload.success) return;
-        const next: AccountOption[] = payload.data.socialAccounts ?? [];
-        setAccounts(next);
-        setSelectedAccountId((prev) => {
-          // Keep the seeded account only if it's still connected; otherwise
-          // fall back to the default so a removed account can't wedge the inbox.
-          const stillValid = prev && next.some((a) => a.id === prev);
-          return stillValid
-            ? prev
-            : payload.data.selectedInstagramAccountId || next[0]?.id || "";
-        });
+        setAccounts(payload.data.instagramAccounts);
+        setSelectedAccountId((prev) => pickInboxAccount(payload.data, prev));
       })
       .catch(() => setAccounts([]));
   }, []);
@@ -104,17 +99,19 @@ export default function InboxPage() {
         );
         const data = await res.json();
         if (data.success) {
-          setConversations(data.data.conversations);
           writeCache(convCacheKey(selectedAccountId), data.data.conversations);
+          if (shownAccount.current !== selectedAccountId) return;
+          setConversations(data.data.conversations);
           setConvError(null);
-        } else if (!silent) {
+        } else if (!silent && shownAccount.current === selectedAccountId) {
           setConvError(data.error ?? "Failed to load conversations");
         }
       } catch {
-        if (!silent) setConvError("Failed to load conversations");
+        if (!silent && shownAccount.current === selectedAccountId)
+          setConvError("Failed to load conversations");
       } finally {
         conversationRequests.current.delete(selectedAccountId);
-        if (!silent) setConvLoading(false);
+        if (shownAccount.current === selectedAccountId) setConvLoading(false);
       }
     },
     [selectedAccountId]
@@ -124,11 +121,13 @@ export default function InboxPage() {
   // immediately (so revisits are instant) while a fresh copy loads silently.
   useEffect(() => {
     if (!selectedAccountId) return;
+    shownAccount.current = selectedAccountId;
     // Reset the open thread when switching accounts. This is an intentional
     // synchronous reset on a dependency change, not derived render state.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setActiveId(null);
     setMessages([]);
+    setConvError(null);
     const cached = readCache<ConversationListItem[]>(
       convCacheKey(selectedAccountId),
       CACHE_MAX_AGE_MS
@@ -156,13 +155,15 @@ export default function InboxPage() {
         );
         const data = await res.json();
         if (data.success) {
-          setMessages(data.data.messages);
           writeCache(msgCacheKey(conversationId), data.data.messages);
+          if (shownAccount.current !== selectedAccountId) return;
+          setMessages(data.data.messages);
         }
       } catch {
         // keep whatever is shown
       } finally {
-        if (!silent) setThreadLoading(false);
+        if (!silent && shownAccount.current === selectedAccountId)
+          setThreadLoading(false);
       }
     },
     [selectedAccountId]
@@ -269,7 +270,11 @@ export default function InboxPage() {
           <AccountSelect
             accounts={accounts}
             value={selectedAccountId}
-            onChange={setSelectedAccountId}
+            onChange={(id) => {
+              // Close the thread now, or it is requested once from the new account.
+              setActiveId(null);
+              setSelectedAccountId(id);
+            }}
             includeAll={false}
           />
         </div>
