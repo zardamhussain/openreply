@@ -8,7 +8,8 @@
 
 import { useI18n } from "@/lib/i18n/provider";
 import { useEffect, useState, useCallback } from "react";
-import AccountSelect, { type AccountOption } from "@/components/account-select";
+import AccountSelect, { type AccountOption, type AccountsResponse } from "@/components/account-select";
+import { fetchApi, peekApi } from "@/lib/api-cache";
 import StatusBadge from "@/components/status-badge";
 
 interface DeliveryLog {
@@ -30,6 +31,18 @@ interface Pagination {
   totalPages: number;
 }
 
+type LogsResponse = {
+  success: boolean;
+  data: { logs: DeliveryLog[]; pagination: Pagination };
+};
+
+function logsUrl(page: number, status: string, accountId: string) {
+  const params = new URLSearchParams({ page: String(page), limit: "20" });
+  if (status !== "ALL") params.set("status", status);
+  if (accountId !== "all") params.set("socialAccountId", accountId);
+  return `/api/logs?${params}`;
+}
+
 const STATUS_FILTERS = [
   "ALL",
   "SENT",
@@ -42,24 +55,26 @@ const STATUS_FILTERS = [
 
 export default function LogsPage() {
   const { t, label, locale } = useI18n();
-  const [logs, setLogs] = useState<DeliveryLog[]>([]);
-  const [pagination, setPagination] = useState<Pagination | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [cached] = useState(() =>
+    peekApi<LogsResponse>(logsUrl(1, "ALL", "all"))
+  );
+  const [logs, setLogs] = useState<DeliveryLog[]>(cached?.data.logs ?? []);
+  const [pagination, setPagination] = useState<Pagination | null>(
+    cached?.data.pagination ?? null
+  );
+  const [loading, setLoading] = useState(!cached);
   const [statusFilter, setStatusFilter] = useState("ALL");
-  const [accounts, setAccounts] = useState<AccountOption[]>([]);
+  const [accounts, setAccounts] = useState<AccountOption[]>(
+    () => peekApi<AccountsResponse>("/api/accounts")?.data.socialAccounts ?? []
+  );
   const [selectedAccountId, setSelectedAccountId] = useState("all");
   const [page, setPage] = useState(1);
 
   const fetchLogs = useCallback(async () => {
     try {
-      const params = new URLSearchParams({ page: String(page), limit: "20" });
-      if (statusFilter !== "ALL") params.set("status", statusFilter);
-      if (selectedAccountId !== "all") {
-        params.set("socialAccountId", selectedAccountId);
-      }
-
-      const res = await fetch(`/api/logs?${params}`);
-      const data = await res.json();
+      const data = await fetchApi<LogsResponse>(
+        logsUrl(page, statusFilter, selectedAccountId)
+      );
       if (data.success) {
         setLogs(data.data.logs);
         setPagination(data.data.pagination);
@@ -72,8 +87,7 @@ export default function LogsPage() {
   }, [page, statusFilter, selectedAccountId]);
 
   useEffect(() => {
-    fetch("/api/dashboard/stats")
-      .then((res) => res.json())
+    fetchApi<AccountsResponse>("/api/accounts")
       .then((payload) => {
         if (payload.success) setAccounts(payload.data.socialAccounts ?? []);
       })

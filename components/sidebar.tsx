@@ -11,6 +11,7 @@ import { signOutAction, switchWorkspace } from "@/lib/actions";
 import { useI18n } from "@/lib/i18n/provider";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { clearApiCache } from "@/lib/api-cache";
 import { useTransition } from "react";
 
 const navItems = [
@@ -57,6 +58,9 @@ export default function Sidebar({
       <Link
         key={item.href}
         href={item.href}
+        // These pages are a client shell with no server data, so the whole
+        // route can be fetched ahead. Posts renders its list on the server.
+        prefetch={item.href === "/posts" ? null : true}
         onClick={onClose}
         aria-current={isActive ? "page" : undefined}
         className={`
@@ -113,9 +117,13 @@ export default function Sidebar({
               value={currentWorkspaceId}
               disabled={isPending}
               aria-label={t("Workspace")}
-              onChange={(e) =>
-                startTransition(() => switchWorkspace(e.target.value))
-              }
+              onChange={(e) => {
+                const workspaceId = e.target.value;
+                startTransition(async () => {
+                  await switchWorkspace(workspaceId);
+                  clearApiCache();
+                });
+              }}
               className="w-full rounded border border-border bg-surface px-2 py-1.5 text-sm text-foreground"
             >
               {workspaces.map((w) => (
@@ -132,7 +140,10 @@ export default function Sidebar({
             <button
               type="button"
               disabled={isPending}
-              onClick={() => startTransition(() => signOutAction())}
+              onClick={() => {
+                clearApiCache();
+                startTransition(() => signOutAction());
+              }}
               className="shrink-0 text-sm text-muted hover:text-foreground"
             >
               {t("Sign out")}

@@ -10,7 +10,8 @@ import { useI18n } from "@/lib/i18n/provider";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import AccountSelect, { type AccountOption } from "@/components/account-select";
+import AccountSelect, { type AccountOption, type AccountsResponse } from "@/components/account-select";
+import { clearApiCache, fetchApi, peekApi } from "@/lib/api-cache";
 import { readCache, writeCache } from "@/lib/client-cache";
 
 interface Campaign {
@@ -64,13 +65,22 @@ interface Campaign {
   };
 }
 
+type CampaignsResponse = { success: boolean; data: Campaign[] };
+
 export default function CampaignsPage() {
   const { t, label } = useI18n();
   const router = useRouter();
-  const [automations, setAutomations] = useState<Campaign[]>([]);
-  const [accounts, setAccounts] = useState<AccountOption[]>([]);
+  const [cached] = useState(() =>
+    peekApi<CampaignsResponse>("/api/automations")
+  );
+  const [automations, setAutomations] = useState<Campaign[]>(
+    cached?.data ?? []
+  );
+  const [accounts, setAccounts] = useState<AccountOption[]>(
+    () => peekApi<AccountsResponse>("/api/accounts")?.data.socialAccounts ?? []
+  );
   const [selectedAccountId, setSelectedAccountId] = useState("all");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!cached);
   // postId -> current thumbnail URL, fetched live (Instagram URLs expire, so
   // they are never stored on the campaign).
   const [thumbnails, setThumbnails] = useState<Record<string, string>>({});
@@ -94,11 +104,9 @@ export default function CampaignsPage() {
       if (selectedAccountId !== "all") {
         params.set("socialAccountId", selectedAccountId);
       }
-      const res = await fetch(
-        `/api/automations${params.size ? `?${params}` : ""}`,
-        { cache: "no-store" }
+      const data = await fetchApi<CampaignsResponse>(
+        `/api/automations${params.size ? `?${params}` : ""}`
       );
-      const data = await res.json();
       if (data.success) setAutomations(data.data);
     } catch (err) {
       console.error("Failed to fetch campaigns:", err);
@@ -108,8 +116,7 @@ export default function CampaignsPage() {
   }, [selectedAccountId]);
 
   useEffect(() => {
-    fetch("/api/dashboard/stats")
-      .then((res) => res.json())
+    fetchApi<AccountsResponse>("/api/accounts")
       .then((payload) => {
         if (payload.success) setAccounts(payload.data.socialAccounts ?? []);
       })
@@ -213,6 +220,7 @@ export default function CampaignsPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ isActive: !isActive }),
       });
+      clearApiCache();
       setAutomations((prev) =>
         prev.map((a) => (a.id === id ? { ...a, isActive: !isActive } : a))
       );
@@ -240,6 +248,7 @@ export default function CampaignsPage() {
     if (!confirm(t("Delete this campaign? This cannot be undone."))) return;
     try {
       await fetch(`/api/automations?id=${id}`, { method: "DELETE" });
+      clearApiCache();
       setAutomations((prev) => prev.filter((a) => a.id !== id));
     } catch (err) {
       console.error("Failed to delete:", err);
@@ -255,6 +264,7 @@ export default function CampaignsPage() {
       const res = await fetch(`/api/automations/duplicate?id=${id}`, {
         method: "POST",
       });
+      clearApiCache();
       const data = await res.json();
       if (data.success) void fetchAutomations();
       else console.error("Duplicate failed:", data.error);
@@ -312,7 +322,7 @@ export default function CampaignsPage() {
           </Link>
           <Link
             href="/campaigns/new"
-            className="flex-1 rounded bg-accent px-4 py-2 text-center text-sm font-medium text-white hover:bg-accent-hover sm:flex-none"
+            className="flex-1 rounded bg-accent px-4 py-2 text-center text-sm font-medium text-accent-foreground hover:bg-accent-hover sm:flex-none"
           >
             {t("New Campaign")}
           </Link>
@@ -326,7 +336,7 @@ export default function CampaignsPage() {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={t("Search campaigns by name, keyword, or message…")}
-            className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground placeholder:text-zinc-500 focus:border-accent/40 focus:outline-none"
+            className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground placeholder:text-muted focus:border-accent/40 focus:outline-none"
           />
           <div className="inline-flex shrink-0 rounded-lg bg-surface p-1">
             {(["all", "active", "paused"] as const).map((s) => (
@@ -356,7 +366,7 @@ export default function CampaignsPage() {
           </p>
           <Link
             href="/campaigns/new"
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded bg-accent text-sm font-semibold text-white hover:bg-accent-hover transition-colors"
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded bg-accent text-sm font-semibold text-accent-foreground hover:bg-accent-hover transition-colors"
           >
             {t("Create Campaign")}
           </Link>
@@ -434,13 +444,13 @@ export default function CampaignsPage() {
                     className={`text-xs px-2 py-0.5 rounded-full font-medium ${
                       auto.isActive
                         ? "bg-success/10 text-success"
-                        : "bg-zinc-500/10 text-muted"
+                        : "bg-surface-hover text-muted"
                     }`}
                   >
                     {auto.isActive ? t("Active") : t("Paused")}
                   </span>
                   {auto.pendingNextReel && (
-                    <span className="shrink-0 rounded-full bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-warning">
+                    <span className="shrink-0 rounded-full bg-warning/10 px-2 py-0.5 text-xs font-medium text-warning">
                       {t("Waiting for next reel")}
                     </span>
                   )}
@@ -473,13 +483,13 @@ export default function CampaignsPage() {
 
                 {/* Tracked link sent */}
                 {auto.trackedLinks[0]?.trackedUrl && (
-                  <p className="mt-2 truncate font-mono text-xs text-zinc-500">
+                  <p className="mt-2 truncate font-mono text-xs text-muted">
                     {auto.trackedLinks[0].trackedUrl}
                   </p>
                 )}
 
                 {/* Stats */}
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mt-3 text-xs text-zinc-500">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mt-3 text-xs text-muted">
                   <span className="font-medium text-foreground">
                     {auto._count.deliveryLogs} {t("runs")}
                   </span>
@@ -530,7 +540,7 @@ export default function CampaignsPage() {
                   onClick={() => toggleActive(auto.id, auto.isActive)}
                   className={`
                     relative w-11 h-6 rounded-full transition-colors
-                    ${auto.isActive ? "bg-accent" : "bg-zinc-300"}
+                    ${auto.isActive ? "bg-accent" : "bg-border-hover"}
                   `}
                 >
                   <span

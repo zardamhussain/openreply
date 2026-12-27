@@ -10,6 +10,7 @@
 
 import { useI18n } from "@/lib/i18n/provider";
 import { useEffect, useState } from "react";
+import { clearApiCache, fetchApi } from "@/lib/api-cache";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import CampaignPreview, { type PreviewTab } from "@/components/campaign-preview";
@@ -75,11 +76,10 @@ export default function CampaignDetailPage() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    fetch("/api/automations", { cache: "no-store" })
-      .then((r) => r.json())
+    fetchApi<{ success: boolean; data: Campaign[] }>("/api/automations")
       .then((payload) => {
         if (!payload.success) return setNotFound(true);
-        const found = (payload.data as Campaign[]).find((c) => c.id === id);
+        const found = payload.data.find((c) => c.id === id);
         if (!found) return setNotFound(true);
         setCampaign(found);
       })
@@ -128,6 +128,7 @@ export default function CampaignDetailPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ isActive: !campaign.isActive }),
       });
+      clearApiCache();
       setCampaign({ ...campaign, isActive: !campaign.isActive });
     } finally {
       setBusy(false);
@@ -194,7 +195,7 @@ export default function CampaignDetailPage() {
             className={`shrink-0 rounded px-2 py-0.5 text-xs font-semibold ${
               campaign.isActive
                 ? "bg-success/10 text-success"
-                : "bg-zinc-500/10 text-muted"
+                : "bg-surface-hover text-muted"
             }`}
           >
             {campaign.isActive ? t("LIVE") : t("Paused")}

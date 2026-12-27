@@ -1,4 +1,5 @@
 import { I18nProvider } from "@/lib/i18n/provider";
+import { getMessages } from "@/lib/i18n";
 import { getI18n } from "@/lib/i18n/server";
 import { redirect } from "next/navigation";
 import DashboardShell from "@/components/dashboard-shell";
@@ -27,19 +28,21 @@ export default async function DashboardLayout({
     session.user.id,
     session.user.email
   );
-  const accounts = await prisma.socialAccount.findMany({
-    where: { workspaceId: workspace.id },
-    orderBy: { connectedAt: "desc" },
-    select: { username: true },
-  });
-  const memberships = await prisma.workspaceMember.findMany({
-    where: { userId: session.user.id },
-    orderBy: { createdAt: "asc" },
-    select: { workspaceId: true, workspace: { select: { name: true } } },
-  });
+  const [accounts, memberships] = await Promise.all([
+    prisma.socialAccount.findMany({
+      where: { workspaceId: workspace.id },
+      orderBy: { connectedAt: "desc" },
+      select: { username: true },
+    }),
+    prisma.workspaceMember.findMany({
+      where: { userId: session.user.id },
+      orderBy: { createdAt: "asc" },
+      select: { workspaceId: true, workspace: { select: { name: true } } },
+    }),
+  ]);
 
   return (
-    <I18nProvider locale={locale}>
+    <I18nProvider locale={locale} messages={getMessages(locale)}>
       <DashboardShell
         workspaceName={workspace.name}
         currentWorkspaceId={workspace.id}

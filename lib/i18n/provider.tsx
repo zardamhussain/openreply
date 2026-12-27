@@ -1,19 +1,24 @@
 "use client";
 
 import { createContext, useContext, useEffect, useMemo } from "react";
-import { createI18n, type Locale } from "./index";
+import { createTranslator, type Locale, type Messages } from "./core";
 
 // Shared components on the English marketing pages work without a provider.
-const I18nContext = createContext(createI18n("en"));
+const I18nContext = createContext(createTranslator("en"));
 
 export function I18nProvider({
   locale,
+  messages,
   children,
 }: {
   locale: Locale;
+  messages?: Messages;
   children: React.ReactNode;
 }) {
-  const value = useMemo(() => createI18n(locale), [locale]);
+  const value = useMemo(
+    () => createTranslator(locale, messages),
+    [locale, messages]
+  );
 
   useEffect(() => {
     const previous = document.documentElement.lang;

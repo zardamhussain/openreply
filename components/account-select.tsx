@@ -11,6 +11,12 @@ export interface AccountOption {
   name?: string | null;
 }
 
+/** What pages read from GET /api/accounts to fill the selector. */
+export interface AccountsResponse {
+  success: boolean;
+  data: { socialAccounts: AccountOption[] };
+}
+
 interface AccountSelectProps {
   accounts: AccountOption[];
   value: string;
@@ -29,7 +35,7 @@ export default function AccountSelect({
   const { t, label: platformLabel } = useI18n();
   return (
     <label className="flex flex-col gap-2 text-sm">
-      <span className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
+      <span className="text-xs font-semibold uppercase tracking-wide text-muted">
         {label ?? t("Account")}
       </span>
       <select

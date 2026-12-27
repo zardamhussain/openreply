@@ -13,8 +13,28 @@ import { useI18n } from "@/lib/i18n/provider";
 import { useEffect, useState } from "react";
 import AccountSelect from "@/components/account-select";
 import StatCard from "@/components/stat-card";
-import FollowerChart from "@/components/follower-chart";
+import dynamic from "next/dynamic";
+import { fetchApi, peekApi } from "@/lib/api-cache";
 import type { OverviewResponse } from "@/app/api/instagram/overview/route";
+
+// The chart library is most of this page's JavaScript; the numbers go first.
+const FollowerChart = dynamic(() => import("@/components/follower-chart"), {
+  loading: () => <div className="panel rounded h-80" />,
+});
+
+type OverviewPayload = {
+  success: boolean;
+  data: OverviewResponse;
+  error?: string;
+  accounts?: OverviewResponse["accounts"];
+};
+
+function overviewUrl(accountId: string, count: string) {
+  const params = new URLSearchParams();
+  if (accountId !== "all") params.set("instagramAccountId", accountId);
+  params.set("count", count);
+  return `/api/instagram/overview?${params}`;
+}
 
 function formatNumber(n: number | null, locale: Locale): string {
   if (n === null) return "—";
@@ -37,24 +57,19 @@ const COUNT_OPTIONS = [
 
 export default function OverviewPage() {
   const { t, locale } = useI18n();
-  const [data, setData] = useState<OverviewResponse | null>(null);
+  const [data, setData] = useState<OverviewResponse | null>(
+    () => peekApi<OverviewPayload>(overviewUrl("all", "50"))?.data ?? null
+  );
   const [fallbackAccounts, setFallbackAccounts] = useState<
     OverviewResponse["accounts"]
   >([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(data === null);
   const [error, setError] = useState<string | null>(null);
   const [selectedAccountId, setSelectedAccountId] = useState("all");
   const [count, setCount] = useState("50");
 
   useEffect(() => {
-    const params = new URLSearchParams();
-    if (selectedAccountId !== "all") {
-      params.set("instagramAccountId", selectedAccountId);
-    }
-    params.set("count", count);
-
-    fetch(`/api/instagram/overview?${params}`)
-      .then((r) => r.json())
+    fetchApi<OverviewPayload>(overviewUrl(selectedAccountId, count))
       .then((res) => {
         if (res.success) {
           setData(res.data);
@@ -84,8 +99,8 @@ export default function OverviewPage() {
       <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3 sm:gap-4">
         {[...Array(6)].map((_, i) => (
           <div key={i} className="panel rounded p-4 h-24 sm:p-5">
-            <div className="h-4 w-16 bg-zinc-200 rounded" />
-            <div className="mt-3 h-6 w-20 bg-zinc-200/60 rounded" />
+            <div className="h-4 w-16 bg-surface-hover rounded" />
+            <div className="mt-3 h-6 w-20 bg-surface-hover/60 rounded" />
           </div>
         ))}
       </div>
@@ -136,8 +151,7 @@ export default function OverviewPage() {
       {data.limitations?.map(note => <p key={note} className="text-sm text-muted">{note}</p>)}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div className="min-w-0">
-          <h1 className="text-lg font-semibold text-foreground">{t("Overview")}</h1>
-          <p className="text-sm text-muted mt-1">
+          <p className="text-sm text-muted">
             {data.provider !== "ZERNIO" && data.requestedCount === "all" ? t("All-time") : t("Recent")} —{" "}
             {t(totals.posts === 1 ? "{count} post" : "{count} posts", { count: totals.posts })} {t("from @")}
             {data.account.username}
@@ -153,7 +167,7 @@ export default function OverviewPage() {
         </div>
         <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
           <label className="flex flex-col gap-2 text-sm">
-            <span className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
+            <span className="text-xs font-semibold uppercase tracking-wide text-muted">
               {t("Range")}
             </span>
             <select
@@ -223,7 +237,7 @@ export default function OverviewPage() {
           <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
             <table className="w-full min-w-[720px] text-sm">
               <thead>
-                <tr className="text-left text-xs uppercase tracking-wide text-zinc-500 border-b border-border">
+                <tr className="text-left text-xs uppercase tracking-wide text-muted border-b border-border">
                   <th className="py-2 pr-4 font-medium">{t("Post")}</th>
                   <th className="py-2 px-3 font-medium text-right">{t("Views")}</th>
                   <th className="py-2 px-3 font-medium text-right">{t("Reach")}</th>
@@ -274,7 +288,7 @@ export default function OverviewPage() {
                     <td className="py-3 px-3 text-right text-muted">
                       {formatNumber(p.shares, locale)}
                     </td>
-                    <td className="py-3 pl-3 text-right text-zinc-500">
+                    <td className="py-3 pl-3 text-right text-muted">
                       {formatDate(p.timestamp, locale)}
                     </td>
                   </tr>

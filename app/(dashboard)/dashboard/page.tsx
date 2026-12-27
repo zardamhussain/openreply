@@ -9,6 +9,7 @@
 import { useI18n } from "@/lib/i18n/provider";
 import { useEffect, useState } from "react";
 import AccountSelect, { type AccountOption } from "@/components/account-select";
+import { fetchApi, peekApi } from "@/lib/api-cache";
 import StatCard from "@/components/stat-card";
 import StatusBadge from "@/components/status-badge";
 
@@ -41,20 +42,24 @@ interface DashboardStats {
   }>;
 }
 
+type StatsResponse = { success: boolean; data: DashboardStats };
+
+function statsUrl(accountId: string) {
+  return accountId === "all"
+    ? "/api/dashboard/stats"
+    : `/api/dashboard/stats?socialAccountId=${encodeURIComponent(accountId)}`;
+}
+
 export default function DashboardPage() {
   const { t, label } = useI18n();
-  const [stats, setStats] = useState<DashboardStats | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [stats, setStats] = useState<DashboardStats | null>(
+    () => peekApi<StatsResponse>(statsUrl("all"))?.data ?? null
+  );
+  const [loading, setLoading] = useState(stats === null);
   const [selectedAccountId, setSelectedAccountId] = useState("all");
 
   useEffect(() => {
-    const params = new URLSearchParams();
-    if (selectedAccountId !== "all") {
-      params.set("socialAccountId", selectedAccountId);
-    }
-
-    fetch(`/api/dashboard/stats${params.size ? `?${params}` : ""}`)
-      .then((r) => r.json())
+    fetchApi<StatsResponse>(statsUrl(selectedAccountId))
       .then((data) => {
         if (data.success) setStats(data.data);
       })
@@ -63,7 +68,9 @@ export default function DashboardPage() {
   }, [selectedAccountId]);
 
   function handleAccountChange(accountId: string) {
-    setLoading(true);
+    const cached = peekApi<StatsResponse>(statsUrl(accountId));
+    if (cached) setStats(cached.data);
+    setLoading(!cached);
     setSelectedAccountId(accountId);
   }
 
@@ -145,7 +152,7 @@ export default function DashboardPage() {
                   />
                 </div>
                 {/* Seven labels share a phone's width, so they must not wrap. */}
-                <span className="w-full truncate text-center text-[10px] text-zinc-500">
+                <span className="w-full truncate text-center text-[10px] text-muted">
                   {label(day.date)}
                 </span>
               </div>

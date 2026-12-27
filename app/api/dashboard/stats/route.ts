@@ -1,10 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUserId, getCurrentWorkspaceId } from "@/lib/auth";
 import { prisma } from "@/lib/db/client";
+import { listWorkspaceAccounts } from "@/lib/accounts";
+import {
+  countContacts,
+  countSentSince,
+  countWorkspaceClicks,
+} from "@/lib/tracking/counts";
 import {
   calculateCtr,
-  CLICK_ROW_SELECT,
-  countUniqueClicks,
   normalizeTopKeywords,
   summarizeDmStatuses,
 } from "@/lib/tracking/analytics";
@@ -35,24 +39,25 @@ export async function GET(request: NextRequest) {
     ? { socialAccountId: selectedAccountId }
     : {};
 
+  // The last seven days, oldest first, each starting at local midnight.
+  const dayStarts = Array.from({ length: 7 }, (_, i) => {
+    const day = new Date(todayStart);
+    day.setDate(day.getDate() - (6 - i));
+    return day;
+  });
+
   const [
     workspace,
-    socialAccount,
-    socialAccounts,
-    youtubeAccounts,
+    accounts,
     totalAutomations,
     activeAutomations,
-    dmsSentToday,
-    dmsSentWeek,
-    dmsSentMonth,
-    totalDMs,
+    sent,
     dmStatusCountsThisMonth,
-    clickRowsThisMonth,
-    allClickRows,
+    clicks,
     topKeywordRows,
     recentLogs,
     user,
-    contactRows,
+    contactsCount,
   ] = await Promise.all([
     prisma.workspace.findUnique({
       where: { id: workspaceId },
@@ -61,94 +66,22 @@ export async function GET(request: NextRequest) {
         dmsSentThisPeriod: true,
       },
     }),
-    prisma.socialAccount.findFirst({
-      where: { workspaceId },
-      orderBy: { connectedAt: "desc" },
-      select: {
-        id: true,
-        username: true,
-        platformUserId: true,
-        platform: true,
-        provider: true,
-        tokenExpiresAt: true,
-        webhookSubscribed: true,
-      },
-    }),
-    // Campaigns, inboxes and logs are Instagram and Threads only. YouTube
-    // channels publish posts and cannot start a campaign, so they are left out
-    // of the account lists those screens build from.
-    prisma.socialAccount.findMany({
-      where: { workspaceId, platform: { in: ["INSTAGRAM", "THREADS"] } },
-      orderBy: { connectedAt: "desc" },
-      select: {
-        id: true,
-        username: true,
-        platformUserId: true,
-        platform: true,
-        name: true,
-        provider: true,
-        tokenExpiresAt: true,
-        webhookSubscribed: true,
-      },
-    }),
-    prisma.socialAccount.findMany({
-      where: { workspaceId, platform: "YOUTUBE" },
-      orderBy: { connectedAt: "desc" },
-      select: {
-        id: true,
-        username: true,
-        platformUserId: true,
-        platform: true,
-        name: true,
-        provider: true,
-        tokenExpiresAt: true,
-        webhookSubscribed: true,
-      },
-    }),
+    listWorkspaceAccounts(workspaceId),
     prisma.automation.count({ where: { workspaceId, ...accountFilter } }),
     prisma.automation.count({
       where: { workspaceId, isActive: true, ...accountFilter },
     }),
-    prisma.deliveryLog.count({
-      where: {
-        workspaceId,
-        status: "SENT",
-        createdAt: { gte: todayStart },
-        ...accountFilter,
-      },
-    }),
-    prisma.deliveryLog.count({
-      where: {
-        workspaceId,
-        status: "SENT",
-        createdAt: { gte: weekStart },
-        ...accountFilter,
-      },
-    }),
-    prisma.deliveryLog.count({
-      where: {
-        workspaceId,
-        status: "SENT",
-        createdAt: { gte: monthStart },
-        ...accountFilter,
-      },
-    }),
-    prisma.deliveryLog.count({
-      where: { workspaceId, status: "SENT", ...accountFilter },
-    }),
+    countSentSince(workspaceId, selectedAccountId, [
+      weekStart,
+      monthStart,
+      ...dayStarts,
+    ]),
     prisma.deliveryLog.groupBy({
       by: ["status"],
       where: { workspaceId, createdAt: { gte: monthStart }, ...accountFilter },
       _count: { _all: true },
     }),
-    prisma.linkClick.findMany({
-      where: { workspaceId, createdAt: { gte: monthStart }, ...accountFilter },
-      select: CLICK_ROW_SELECT,
-    }),
-    prisma.linkClick.findMany({
-      where: { workspaceId, ...accountFilter },
-      select: CLICK_ROW_SELECT,
-    }),
+    countWorkspaceClicks(workspaceId, selectedAccountId, monthStart),
     prisma.deliveryLog.groupBy({
       by: ["matchedKeyword"],
       where: { workspaceId, matchedKeyword: { not: null }, ...accountFilter },
@@ -169,38 +102,15 @@ export async function GET(request: NextRequest) {
           select: { name: true, email: true },
         })
       : Promise.resolve(null),
-    // Distinct people who have interacted, counted as "contacts".
-    prisma.deliveryLog.findMany({
-      where: { workspaceId, ...accountFilter },
-      distinct: ["commenterId"],
-      select: { commenterId: true },
-    }),
+    countContacts(workspaceId, selectedAccountId),
   ]);
 
-  const dailyDMs: { date: string; count: number }[] = [];
-  for (let i = 6; i >= 0; i--) {
-    const dayStart = new Date(todayStart);
-    dayStart.setDate(dayStart.getDate() - i);
-    const dayEnd = new Date(dayStart);
-    dayEnd.setDate(dayEnd.getDate() + 1);
-
-    const count = await prisma.deliveryLog.count({
-      where: {
-        workspaceId,
-        status: "SENT",
-        createdAt: { gte: dayStart, lt: dayEnd },
-        ...accountFilter,
-      },
-    });
-
-    dailyDMs.push({
-      date: dayStart.toLocaleDateString("en-US", { weekday: "short" }),
-      count,
-    });
-  }
-
-  const clicksThisMonth = countUniqueClicks(clickRowsThisMonth);
-  const totalClicks = countUniqueClicks(allClickRows);
+  const [dmsSentWeek, dmsSentMonth, ...sentSinceDay] = sent.since;
+  const dmsSentToday = sentSinceDay[6];
+  const dailyDMs = dayStarts.map((dayStart, i) => ({
+    date: dayStart.toLocaleDateString("en-US", { weekday: "short" }),
+    count: sentSinceDay[i] - (sentSinceDay[i + 1] ?? 0),
+  }));
 
   const monthlyStatusSummary = summarizeDmStatuses(
     dmStatusCountsThisMonth.map((row) => ({
@@ -224,11 +134,9 @@ export async function GET(request: NextRequest) {
     success: true,
     data: {
       userName: firstName,
-      contactsCount: contactRows.length,
+      contactsCount,
       workspace,
-      socialAccount,
-      socialAccounts,
-      youtubeAccounts,
+      ...accounts,
       selectedSocialAccountId: selectedAccountId,
       totalAutomations,
       activeAutomations,
@@ -237,10 +145,10 @@ export async function GET(request: NextRequest) {
       dmsSentMonth,
       dmsSkippedMonth: monthlyStatusSummary.skipped,
       dmsFailedMonth: monthlyStatusSummary.failed,
-      totalDMs,
-      clicksThisMonth,
-      totalClicks,
-      ctrThisMonth: calculateCtr(clicksThisMonth, dmsSentMonth),
+      totalDMs: sent.total,
+      clicksThisMonth: clicks.month,
+      totalClicks: clicks.total,
+      ctrThisMonth: calculateCtr(clicks.month, dmsSentMonth),
       topKeywords,
       dailyDMs,
       recentLogs,

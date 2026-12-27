@@ -1,4 +1,7 @@
 import { z } from "zod";
+import { DEMO_HOST } from "@/lib/demo-host";
+
+export { DEMO_HOST };
 
 const HEX_32_BYTE = /^[a-f0-9]{64}$/i;
 
@@ -49,15 +52,6 @@ export function getMissingInstagramOAuthEnv(): string[] {
 export function getMetaGraphApiVersion(): string {
   return process.env.META_GRAPH_API_VERSION ?? "v25.0";
 }
-
-/**
- * The public demo, and the only host where sign-in is blocked. This repo is
- * something other people clone and deploy; a self-hoster's own domain must
- * never match this and must never be blocked from logging in — that's the
- * entire point of self-hosting. Keep this in sync with
- * components/demo-notice.tsx, which uses the same host for its banner.
- */
-export const DEMO_HOST = "openreply.diwen.dev";
 
 /**
  * True when the current request is hitting the public demo host. Sign-in is
