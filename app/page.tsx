@@ -11,18 +11,11 @@ const geist = localFont({
   display: "swap",
   weight: "100 900",
 });
-const GITHUB_URL = "https://github.com/diwenne/openreply";
-const SUPPORT_URL = "https://buymeacoffee.com/diwen";
-const SETUP_DOCS_URL = `${GITHUB_URL}/blob/main/docs/setup.md`;
-const ZERNIO_DOCS_URL = `${GITHUB_URL}/blob/main/docs/zernio.md`;
-
-const githubIconPath =
-  "M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0016 8c0-4.42-3.58-8-8-8z";
 
 export const metadata: Metadata = {
-  title: "OpenReply - Open source Instagram comment-to-DM automation",
+  title: "OpenReply - Instagram comment-to-DM automation",
   description:
-    "A free, self-hosted ManyChat alternative. Turn Instagram keyword comments into automatic private replies. Connect through your own Meta app or through Zernio.",
+    "Turn Instagram keyword comments into automatic private replies. Someone comments a keyword on your post or reel, and OpenReply sends them a DM.",
 };
 
 function ReplyPreview() {
@@ -57,7 +50,7 @@ function ReplyPreview() {
 const steps = [
   [
     "Connect your account",
-    "Use Zernio or your own Meta app, with an Instagram Business or Creator account.",
+    "Connect an Instagram Business or Creator account, directly or through Zernio.",
   ],
   [
     "Set up a campaign",
@@ -81,17 +74,6 @@ export default function Home() {
           OpenReply
         </a>
         <nav aria-label="Main navigation">
-          <a
-            className="or-github"
-            href={GITHUB_URL}
-            target="_blank"
-            rel="noreferrer"
-            aria-label="View OpenReply on GitHub"
-          >
-            <svg viewBox="0 0 16 16" aria-hidden="true">
-              <path d={githubIconPath} />
-            </svg>
-          </a>
           <ThemeToggle />
           <Link className="or-signin" href="/login">
             Sign in
@@ -104,11 +86,11 @@ export default function Home() {
             <h1>Turn Instagram comments into private replies.</h1>
             <p className="or-lead">
               Someone comments a keyword on your post or reel, OpenReply sends
-              them a DM automatically. Free, open source, self-hosted.
+              them a DM automatically.
             </p>
-            <a className="or-button" href={SETUP_DOCS_URL}>
-              Set up OpenReply
-            </a>
+            <Link className="or-button" href="/login">
+              Get started
+            </Link>
           </div>
           <ReplyPreview />
         </section>
@@ -123,20 +105,15 @@ export default function Home() {
             ))}
           </ol>
         </section>
-        <section id="setup" className="or-container or-section">
+        <section id="connect" className="or-container or-section">
           <h2>Choose your connection</h2>
-          <p>
-            Both options need your own web app, background worker, PostgreSQL,
-            and Redis. OpenReply is free software; hosting and provider costs
-            are separate.
-          </p>
           <div className="or-providers">
             <article>
-              <h3>Zernio</h3>
+              <h3>Through Zernio</h3>
               <p>
-                A managed Instagram connection and the simpler setup. No Meta
-                app to create or review; OpenReply registers the webhook for
-                you.
+                A managed connection from Zernio, a separate paid service. Add
+                your Zernio API key in Settings, then choose the account to
+                connect.
               </p>
               <p className="or-links">
                 <a
@@ -146,19 +123,13 @@ export default function Home() {
                 >
                   Explore Zernio
                 </a>
-                <a href={ZERNIO_DOCS_URL}>Setup & feature limits</a>
               </p>
             </article>
             <article>
-              <h3>Your own Meta app</h3>
+              <h3>Directly with Instagram</h3>
               <p>
-                A direct connection with no Zernio account or subscription. You
-                manage the app, its secrets, and App Review where required.
-              </p>
-              <p className="or-links">
-                <a href={`${SETUP_DOCS_URL}#the-meta-app`}>
-                  Follow the Meta guide
-                </a>
+                Sign in to Instagram and approve access. No Zernio account or
+                subscription needed.
               </p>
             </article>
           </div>
@@ -167,30 +138,10 @@ export default function Home() {
           <h2>FAQ</h2>
           <div className="or-faq">
             <details>
-              <summary>Is OpenReply free?</summary>
-              <p>
-                Yes. OpenReply is MIT-licensed software with no software
-                subscription or seat limits. You pay for your own
-                infrastructure and any optional services you choose,
-                including Zernio.
-              </p>
-            </details>
-            <details>
-              <summary>Can I use the public demo to send DMs?</summary>
-              <p>
-                No. Deploy your own instance first. The public demo shows
-                the interface; it is not a hosted automation service. The{" "}
-                <a href={SETUP_DOCS_URL}>setup guide</a> walks through both
-                processes, the databases, and your provider choice.
-              </p>
-            </details>
-            <details>
               <summary>Do I need Zernio?</summary>
               <p>
-                No. Zernio is an optional paid connection provider. It
-                can spare you setting up your own Meta app, while OpenReply
-                still runs on your infrastructure. The direct Meta path
-                stays available.{" "}
+                No. Zernio is an optional paid connection provider. You can
+                connect directly with Instagram instead.{" "}
                 <a
                   href={zernioLink({ placement: "landing-faq" })}
                   rel="sponsored noopener noreferrer"
@@ -216,25 +167,15 @@ export default function Home() {
                 Reporting needs its analytics add-on and synced data, and
                 follower snapshots can be up to 24 hours old. Inbox previews
                 are omitted when message direction is unavailable; opening
-                threads and replying are supported. Read the{" "}
-                <a href={ZERNIO_DOCS_URL}>provider guide</a> before
-                choosing.
+                threads and replying are supported.
               </p>
             </details>
           </div>
         </section>
       </main>
       <footer className="or-container or-footer">
-        <span>
-          MIT licensed · Built by{" "}
-          <a href="https://diwenhuang.ca">Diwen Huang</a>
-        </span>
+        <span>OpenReply</span>
         <nav aria-label="Footer navigation">
-          <a href={GITHUB_URL}>GitHub</a>
-          <a href={SETUP_DOCS_URL}>Setup guide</a>
-          <a href={SUPPORT_URL} target="_blank" rel="noreferrer">
-            Buy me a coffee
-          </a>
           <Link href="/privacy">Privacy</Link>
           <Link href="/terms">Terms</Link>
           <Link href="/data-deletion">Data deletion</Link>

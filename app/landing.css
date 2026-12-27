@@ -48,21 +48,6 @@
   font-weight: 600;
   letter-spacing: -0.045em;
 }
-.or-github {
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  color: var(--or-muted);
-}
-.or-github:hover {
-  color: var(--or-ink);
-}
-.or-github svg {
-  width: 18px;
-  height: 18px;
-  fill: currentColor;
-}
 .or-signin {
   padding: 8px 0 8px 8px;
   font-size: 15px;

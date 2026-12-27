@@ -4,9 +4,6 @@ import { getCampaignTemplate } from "@/lib/templates/campaign-templates";
 import { DemoNotice } from "@/components/demo-notice";
 import { isPublicDemoHost } from "@/lib/env";
 
-const GITHUB_URL = "https://github.com/diwenne/openreply";
-const SETUP_DOCS_URL = `${GITHUB_URL}/blob/main/docs/setup.md`;
-
 export async function generateMetadata() {
   const { t } = await getI18n();
   return {
@@ -36,17 +33,6 @@ export default async function LoginPage({
             <h2 className="text-lg font-semibold text-foreground">
               {t("Sign-in is off on this demo")}
             </h2>
-            <p className="mt-3 text-sm leading-relaxed text-muted">
-              {t("This is the public demo — it doesn’t create real accounts or send DMs. To use OpenReply for real, clone it and run your own instance with your own Meta app and domain.")}
-            </p>
-            <a
-              href={SETUP_DOCS_URL}
-              target="_blank"
-              rel="noreferrer"
-              className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded bg-accent px-6 py-3.5 text-sm font-semibold text-accent-foreground transition-all hover:bg-accent-hover"
-            >
-              {t("Clone it yourself")} <span aria-hidden="true">↗</span>
-            </a>
           </div>
         </div>
       </div>
