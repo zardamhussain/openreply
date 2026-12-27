@@ -363,7 +363,7 @@ export function ZernioConnectionCard({
                   <button
                     type="submit"
                     disabled={busy || !draft.profileId}
-                    className="rounded-lg bg-accent px-3.5 py-2 text-xs font-medium text-white transition-colors hover:bg-accent-hover disabled:opacity-50"
+                    className="rounded-lg bg-accent px-3.5 py-2 text-xs font-medium text-accent-foreground transition-colors hover:bg-accent-hover disabled:opacity-50"
                   >
                     {busy
                       ? t("Configuring…")
@@ -489,7 +489,7 @@ function AddZernioKeyForm({
           <button
             type="submit"
             disabled={busy || !apiKey.trim()}
-            className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-accent-hover disabled:opacity-50"
+            className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-accent-foreground transition-colors hover:bg-accent-hover disabled:opacity-50"
           >
             {busy ? t("Saving…") : t("Save API key")}
           </button>
@@ -662,7 +662,7 @@ export function ZernioConnection({ canManage }: { canManage: boolean }) {
               type="button"
               disabled={busy}
               onClick={() => setAdding(true)}
-              className="rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-accent-hover disabled:opacity-50"
+              className="rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-accent-foreground transition-colors hover:bg-accent-hover disabled:opacity-50"
             >
               + Add API key
             </button>

@@ -531,5 +531,8 @@
   "Use this when the video shows realistic content that was altered or generated. YouTube adds a disclosure label; videos created with PhotoGPT usually need it.": "Use quando o vídeo mostra conteúdo realista que foi alterado ou gerado. O YouTube adiciona um aviso; vídeos criados com o PhotoGPT normalmente precisam disso.",
   "Public": "Público",
   "Unlisted": "Não listado",
-  "Private": "Privado"
+  "Private": "Privado",
+  "Theme: system": "Tema: sistema",
+  "Theme: light": "Tema: claro",
+  "Theme: dark": "Tema: escuro"
 }

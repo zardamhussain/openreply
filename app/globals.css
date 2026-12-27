@@ -3,25 +3,37 @@
 /* ManyChat Alternative — Design System
    Plain and functional. No gradients, glass, glow, or animation. */
 
-@theme inline {
-  --color-background: #ffffff;
-  --color-foreground: #18181b;
-  --color-surface: #f7f7f8;
-  --color-surface-hover: #efeff1;
-  --color-border: #e4e4e7;
-  --color-border-hover: #d4d4d8;
-  --color-muted: #71717a;
-  --color-accent: #f97316;
-  --color-accent-hover: #ea580c;
-  --color-success: #16a34a;
-  --color-error: #dc2626;
-  --color-warning: #d97706;
+/* Every colour is a light/dark pair picked by `color-scheme`. The system setting
+   applies by default; components/theme-toggle.tsx sets data-theme to override. */
+@theme {
+  --color-background: light-dark(#ffffff, #131316);
+  --color-foreground: light-dark(#18181b, #f4f4f5);
+  --color-surface: light-dark(#f7f7f8, #1c1c20);
+  --color-surface-hover: light-dark(#ececef, #29292e);
+  --color-border: light-dark(#e4e4e7, #323238);
+  --color-border-hover: light-dark(#c4c4cb, #52525b);
+  --color-muted: light-dark(#62626b, #a5a5ae);
+  --color-accent: light-dark(#ad3a0a, #fb923c);
+  --color-accent-hover: light-dark(#882e0b, #fdba74);
+  /* Text on an accent fill. */
+  --color-accent-foreground: light-dark(#ffffff, #1c1008);
+  --color-success: light-dark(#126e33, #4ade80);
+  --color-error: light-dark(#c81e1e, #f87171);
+  --color-warning: light-dark(#984307, #fbbf24);
   --font-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: ui-monospace, monospace;
 }
 
 html {
+  color-scheme: light dark;
+}
+
+html[data-theme="light"] {
   color-scheme: light;
+}
+
+html[data-theme="dark"] {
+  color-scheme: dark;
 }
 
 body {
@@ -87,9 +99,4 @@ select:focus-visible {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
-}
-
-@theme inline {
-  --color-zernio-coral: #EB3514;
-  --color-zernio-charcoal: #2D2D2D;
 }

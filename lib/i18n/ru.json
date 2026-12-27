@@ -531,5 +531,8 @@
   "Unlisted": "По ссылке",
   "Private": "Закрыто",
   "YouTube may block views until this is set. Marking a video for kids turns off comments, notifications, personalized ads, end screens and cards for it.": "YouTube может блокировать просмотры, пока это не задано. Пометка «Для детей» отключает для видео комментарии, уведомления, персонализированную рекламу, конечные экраны и подсказки.",
-  "Use this when the video shows realistic content that was altered or generated. YouTube adds a disclosure label; videos created with PhotoGPT usually need it.": "Укажите это, если видео содержит реалистичный изменённый или сгенерированный контент. YouTube добавит метку раскрытия; видео, созданные в PhotoGPT, обычно требуют этого."
+  "Use this when the video shows realistic content that was altered or generated. YouTube adds a disclosure label; videos created with PhotoGPT usually need it.": "Укажите это, если видео содержит реалистичный изменённый или сгенерированный контент. YouTube добавит метку раскрытия; видео, созданные в PhotoGPT, обычно требуют этого.",
+  "Theme: system": "Тема: системная",
+  "Theme: light": "Тема: светлая",
+  "Theme: dark": "Тема: тёмная"
 }

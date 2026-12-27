@@ -299,7 +299,7 @@ function CommentsScreen({
           </div>
           <div className="mb-3 flex items-center gap-2">
             <Avatar url={avatarUrl} size={28} />
-            <div className="flex-1 rounded-full bg-zinc-800 px-3 py-2 text-xs text-zinc-500">
+            <div className="flex-1 rounded-full bg-zinc-800 px-3 py-2 text-xs text-zinc-400">
               {t("Add a comment for")} {username}…
             </div>
           </div>
@@ -468,10 +468,10 @@ function DmScreen({
       </div>
 
       <div className="flex items-center gap-2 px-3 py-3">
-        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-accent text-white">
+        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-accent text-accent-foreground">
           {Ico.camera("h-4 w-4")}
         </span>
-        <div className="flex-1 rounded-full bg-zinc-800 px-3 py-2 text-xs text-zinc-500">{t("Message…")}</div>
+        <div className="flex-1 rounded-full bg-zinc-800 px-3 py-2 text-xs text-zinc-400">{t("Message…")}</div>
       </div>
     </div>
   );

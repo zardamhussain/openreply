@@ -5,7 +5,7 @@ export const field =
 export const button =
   "inline-flex items-center justify-center rounded border border-border px-3 py-2 text-sm hover:bg-surface-hover disabled:opacity-50";
 export const primary =
-  "inline-flex items-center justify-center rounded bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-50";
+  "inline-flex items-center justify-center rounded bg-accent px-4 py-2 text-sm font-semibold text-accent-foreground disabled:opacity-50";
 export function label(value: string) {
   const words = value.toLowerCase().replaceAll("_", " ");
   return words.charAt(0).toUpperCase() + words.slice(1);

@@ -531,6 +531,8 @@
   "Unlisted": "不公開",
   "Private": "私人",
   "YouTube may block views until this is set. Marking a video for kids turns off comments, notifications, personalized ads, end screens and cards for it.": "YouTube 可能在此設定完成前封鎖觀看。標示為適合兒童會關閉該影片的留言、通知、個人化廣告、片尾畫面和資訊卡。",
-  "Use this when the video shows realistic content that was altered or generated. YouTube adds a disclosure label; videos created with PhotoGPT usually need it.": "當影片包含經過修改或生成、看起來很真實的內容時請勾選。YouTube 會加上揭露標籤；用 PhotoGPT 製作的影片通常需要。"
+  "Use this when the video shows realistic content that was altered or generated. YouTube adds a disclosure label; videos created with PhotoGPT usually need it.": "當影片包含經過修改或生成、看起來很真實的內容時請勾選。YouTube 會加上揭露標籤；用 PhotoGPT 製作的影片通常需要。",
+  "Theme: system": "佈景主題：跟隨系統",
+  "Theme: light": "佈景主題：淺色",
+  "Theme: dark": "佈景主題：深色"
 }
-
