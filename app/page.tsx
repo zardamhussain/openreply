@@ -4,7 +4,6 @@ import Link from "next/link";
 import localFont from "next/font/local";
 import { DemoNotice } from "@/components/demo-notice";
 import ThemeToggle from "@/components/theme-toggle";
-import { zernioLink } from "@/lib/zernio-links";
 
 const geist = localFont({
   src: "../public/fonts/geist-latin.woff2",
@@ -50,7 +49,7 @@ function ReplyPreview() {
 const steps = [
   [
     "Connect your account",
-    "Connect an Instagram Business or Creator account, directly or through Zernio.",
+    "Use an Instagram Business or Creator account. Personal accounts are not supported.",
   ],
   [
     "Set up a campaign",
@@ -104,73 +103,6 @@ export default function Home() {
               </li>
             ))}
           </ol>
-        </section>
-        <section id="connect" className="or-container or-section">
-          <h2>Choose your connection</h2>
-          <div className="or-providers">
-            <article>
-              <h3>Through Zernio</h3>
-              <p>
-                A managed connection from Zernio, a separate paid service. Add
-                your Zernio API key in Settings, then choose the account to
-                connect.
-              </p>
-              <p className="or-links">
-                <a
-                  href={zernioLink({ placement: "landing-setup" })}
-                  rel="sponsored noopener noreferrer"
-                  target="_blank"
-                >
-                  Explore Zernio
-                </a>
-              </p>
-            </article>
-            <article>
-              <h3>Directly with Instagram</h3>
-              <p>
-                Sign in to Instagram and approve access. No Zernio account or
-                subscription needed.
-              </p>
-            </article>
-          </div>
-        </section>
-        <section className="or-container or-section">
-          <h2>FAQ</h2>
-          <div className="or-faq">
-            <details>
-              <summary>Do I need Zernio?</summary>
-              <p>
-                No. Zernio is an optional paid connection provider. You can
-                connect directly with Instagram instead.{" "}
-                <a
-                  href={zernioLink({ placement: "landing-faq" })}
-                  rel="sponsored noopener noreferrer"
-                  target="_blank"
-                >
-                  Learn about Zernio
-                </a>
-                .
-              </p>
-            </details>
-            <details>
-              <summary>Which Instagram accounts can I connect?</summary>
-              <p>
-                Instagram Business and Creator accounts. Personal accounts
-                are not supported. Connections use the official API, and
-                Instagram’s platform policies still apply.
-              </p>
-            </details>
-            <details>
-              <summary>Are there differences between providers?</summary>
-              <p>
-                Yes. With Zernio, the post picker shows the latest 25 posts.
-                Reporting needs its analytics add-on and synced data, and
-                follower snapshots can be up to 24 hours old. Inbox previews
-                are omitted when message direction is unavailable; opening
-                threads and replying are supported.
-              </p>
-            </details>
-          </div>
         </section>
       </main>
       <footer className="or-container or-footer">

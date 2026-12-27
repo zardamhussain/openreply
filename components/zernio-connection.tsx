@@ -2,7 +2,6 @@
 
 import { useI18n } from "@/lib/i18n/provider";
 import { useCallback, useEffect, useState } from "react";
-import { zernioLink } from "@/lib/zernio-links";
 
 type ZernioAccount = {
   id: string;
@@ -630,33 +629,12 @@ export function ZernioConnection({ canManage }: { canManage: boolean }) {
           <p className="mt-1 text-sm text-muted">
             {t(
               "Connect Instagram and Threads accounts through Zernio. OpenReply registers the webhook and runs your campaigns on your own infrastructure."
-            )}
+            )}{" "}
+            {t("Use an API key from your own Zernio account.")}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3 text-xs">
-          <a
-            className="text-muted underline underline-offset-4 hover:text-foreground"
-            href={zernioLink({
-              path: "/signup",
-              placement: "settings-signup",
-            })}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            {t("Get a Zernio API key")}
-          </a>
-          <a
-            className="text-muted underline underline-offset-4 hover:text-foreground"
-            href={zernioLink({
-              path: "/pricing",
-              placement: "settings-pricing",
-            })}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            {t("View pricing")}
-          </a>
           {canManage && connections.length > 0 && !adding && (
             <button
               type="button"
