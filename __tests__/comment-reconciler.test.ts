@@ -44,35 +44,37 @@ describe("adMediaFor", () => {
     mockPrisma.$queryRaw.mockReset();
   });
 
-  it("returns the ad media ids seen for the post", async () => {
-    mockPrisma.$queryRaw.mockResolvedValue([{ mediaId: AD }]);
-    await expect(adMediaFor(POST)).resolves.toEqual([AD]);
-  });
-
-  it("never returns the post itself, so it is not swept twice", async () => {
+  it("groups the ad media ids seen by post", async () => {
     mockPrisma.$queryRaw.mockResolvedValue([
-      { mediaId: AD },
-      { mediaId: POST },
+      { postId: POST, mediaId: AD },
+      { postId: POST, mediaId: "second-ad" },
+      { postId: "other-post", mediaId: "other-ad" },
     ]);
-    await expect(adMediaFor(POST)).resolves.toEqual([AD]);
+    await expect(adMediaFor([POST, "other-post"])).resolves.toEqual(
+      new Map([
+        [POST, [AD, "second-ad"]],
+        ["other-post", ["other-ad"]],
+      ])
+    );
   });
 
-  it("drops rows without a media id", async () => {
+  it("drops the post itself and rows without a media id", async () => {
     mockPrisma.$queryRaw.mockResolvedValue([
-      { mediaId: null },
-      { mediaId: AD },
+      { postId: POST, mediaId: null },
+      { postId: POST, mediaId: POST },
+      { postId: POST, mediaId: AD },
     ]);
-    await expect(adMediaFor(POST)).resolves.toEqual([AD]);
+    await expect(adMediaFor([POST])).resolves.toEqual(new Map([[POST, [AD]]]));
   });
 
-  it("returns nothing when the post was never boosted", async () => {
-    mockPrisma.$queryRaw.mockResolvedValue([]);
-    await expect(adMediaFor(POST)).resolves.toEqual([]);
+  it("does not query when no campaign has a post", async () => {
+    await expect(adMediaFor([])).resolves.toEqual(new Map());
+    expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
   });
 
-  it("swallows a query failure, leaving the post itself still swept", async () => {
+  it("swallows a query failure, leaving the posts themselves still swept", async () => {
     mockPrisma.$queryRaw.mockRejectedValue(new Error("connection lost"));
-    await expect(adMediaFor(POST)).resolves.toEqual([]);
+    await expect(adMediaFor([POST])).resolves.toEqual(new Map());
   });
 });
 
@@ -175,5 +177,48 @@ describe("comment polling does not recreate unsafe sends", () => {
     await reconcileComments();
 
     expect(readComments.mock.calls[0][0].sinceMs).toBe(automation.createdAt.getTime());
+  });
+
+  it("reads WebhookEvent once per sweep and still checks each post's ads", async () => {
+    const [automation] = await mockPrisma.automation.findMany();
+    mockPrisma.automation.findMany.mockResolvedValue([
+      automation,
+      { ...automation, id: "second", postId: "second-post" },
+    ]);
+    mockPrisma.$queryRaw.mockReset();
+    mockPrisma.$queryRaw.mockResolvedValue([{ postId: POST, mediaId: AD }]);
+    readComments.mockResolvedValue([]);
+
+    await reconcileComments();
+
+    expect(mockPrisma.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(readComments.mock.calls.map(([call]) => call.mediaId)).toEqual([
+      POST,
+      AD,
+      "second-post",
+    ]);
+  });
+
+  it("logs one row when every campaign on an account fails the same way", async () => {
+    const [automation] = await mockPrisma.automation.findMany();
+    mockPrisma.automation.findMany.mockResolvedValue([
+      automation,
+      { ...automation, id: "second", postId: "18000000000000002" },
+    ]);
+    mockPrisma.operationalEvent.create.mockClear();
+    readComments.mockRejectedValue(new Error("HTTP 429"));
+
+    await reconcileComments();
+    await reconcileComments();
+
+    expect(mockPrisma.operationalEvent.create).toHaveBeenCalledTimes(1);
+    expect(mockPrisma.operationalEvent.create.mock.calls[0][0].data).toMatchObject({
+      level: "WARNING",
+      payload: {
+        error: "Comments: HTTP 429",
+        failures: 2,
+        campaignIds: ["campaign", "second"],
+      },
+    });
   });
 });

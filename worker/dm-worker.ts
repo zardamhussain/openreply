@@ -1,6 +1,8 @@
 import { createDMWorker } from "@/lib/queue/dm-worker";
 import { recordWorkerHeartbeat } from "@/lib/ops/worker-health";
 import { reconcileComments } from "@/lib/polling/comment-reconciler";
+import { writeSweepFailures } from "@/lib/polling/sweep-failures";
+import { startEventCleanup } from "@/lib/ops/event-cleanup";
 import { attachPendingNextReels } from "@/lib/automation/attach-next-reel";
 import { startPostWorker } from "@/lib/posts/worker";
 import os from "node:os";
@@ -49,11 +51,16 @@ async function poll() {
 // Kick off one sweep shortly after boot, then on a fixed interval.
 setTimeout(() => void poll(), 10_000);
 const pollTimer = setInterval(() => void poll(), POLL_INTERVAL_MS);
+// Does nothing unless OPERATIONAL_EVENT_CLEANUP_ENABLED is "true".
+const stopEventCleanup = startEventCleanup();
 
 async function shutdown(signal: string) {
   console.log(`[DM Worker] ${signal} received, closing worker`);
   clearInterval(heartbeatTimer);
   clearInterval(pollTimer);
+  stopEventCleanup();
+  // Before the slower closes, so repeats counted since the last write survive.
+  await writeSweepFailures({ force: true });
   await Promise.all([worker.close(), posts.close()]);
   process.exit(0);
 }

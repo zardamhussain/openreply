@@ -138,6 +138,15 @@ Optional, for tuning the polling reconciler (defaults are fine to start):
 | `COMMENT_POLL_MAX_PER_SWEEP` | `30` | Max new comments each campaign acts on per sweep. Keep it conservative; higher gets closer to Instagram's rate limits. |
 | `COMMENT_POLL_LOOKBACK_HOURS` | `72` | How far back a sweep considers comments. |
 
+The worker can also delete old rows from the `OperationalEvent` log. This is off until you turn it on, and deleted rows cannot be recovered.
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `OPERATIONAL_EVENT_CLEANUP_ENABLED` | off | Set to `true` to delete old events. Any other value deletes nothing. |
+| `OPERATIONAL_EVENT_RETENTION_DAYS` | `30` | How many days of events to keep. Must be a whole number of at least 1; otherwise nothing is deleted. |
+
+It runs hourly and deletes 1,000 rows at a time, up to 50,000 per run. The history shown on each scheduled post and failed token refreshes are always kept, whatever their age.
+
 ## Connect through Zernio
 
 After deployment, sign in as a workspace owner or admin and follow [docs/zernio.md](zernio.md). Save an unrestricted read/write API key with Inbox access, select your existing Zernio profile, then import an Instagram account or connect a new one through Zernio. OpenReply creates its webhook automatically.
@@ -363,7 +372,7 @@ Meta's `/me` returns two IDs. The `id` field is app-scoped. The `user_id` field 
 
 Hit `/api/health` any time. It reports the database, Redis, queue, and worker heartbeat. If `worker.healthy` is false, the worker is not running or cannot reach Redis, and no DM will send even though webhooks are being received.
 
-If you want to inspect where a comment stopped, the Postgres tables tell you: `WebhookEvent` for delivery, `DmLog` for send status and errors, `OperationalEvent` for worker crashes and the polling reconciler's sweep logs.
+If you want to inspect where a comment stopped, the Postgres tables tell you: `WebhookEvent` for delivery, `DmLog` for send status and errors, `OperationalEvent` for worker crashes and the polling reconciler's sweep logs. A sweep failure that keeps repeating is logged when it starts, then once an hour per account with how often it happened and which campaigns it hit.
 
 ## Local development
 

@@ -40,6 +40,10 @@ import {
   type InstagramContext,
 } from "@/lib/instagram/provider";
 import { matchKeywords } from "@/lib/utils/keyword-matcher";
+import {
+  noteSweepFailure,
+  writeSweepFailures,
+} from "@/lib/polling/sweep-failures";
 
 // Only consider comments from the last few days — older ones are outside
 // Instagram's private-reply window anyway, so a DM to them would just fail.
@@ -101,12 +105,16 @@ export async function reconcileComments(campaignId?: string): Promise<void> {
 
   const sinceMs = Date.now() - LOOKBACK_HOURS * 60 * 60 * 1000;
   const tokenCache = new Map<string, InstagramContext | null>();
+  const adMedia = await adMediaFor(
+    automations.flatMap((a) => (a.postId ? [a.postId] : []))
+  );
 
   for (const automation of automations) {
     const stat = await sweepCampaign({
       automation: automation,
       sinceMs: sinceMs,
       tokenCache: tokenCache,
+      adMedia,
     }).catch(
       (error): SweepStat => ({
         campaign: automation.name,
@@ -117,15 +125,32 @@ export async function reconcileComments(campaignId?: string): Promise<void> {
         errors: [errMessage(error)],
       })
     );
-    await recordSweep(automation.workspaceId, stat);
-    if (campaignId && stat.errors.length) throw new Error("Instagram comment reconciliation needs another attempt.");
+    if (stat.enqueued > 0) {
+      await recordSweep(automation.workspaceId, stat);
+    } else {
+      for (const error of stat.errors) {
+        noteSweepFailure({
+          workspaceId: automation.workspaceId,
+          accountId: automation.socialAccount.id,
+          username: automation.socialAccount.username,
+          campaignId: automation.id,
+          error,
+        });
+      }
+    }
+    if (campaignId && stat.errors.length) {
+      await writeSweepFailures();
+      throw new Error("Instagram comment reconciliation needs another attempt.");
+    }
   }
+  await writeSweepFailures();
 }
 
 async function sweepCampaign({
   automation,
   sinceMs,
   tokenCache,
+  adMedia,
 }: {
   automation: {
     id: string;
@@ -151,6 +176,7 @@ async function sweepCampaign({
   };
   sinceMs: number;
   tokenCache: Map<string, InstagramContext | null>;
+  adMedia: Map<string, string[]>;
 }): Promise<SweepStat> {
   const account = automation.socialAccount;
   // If the campaign is later manually moved, restore its ordinary lookback.
@@ -192,7 +218,7 @@ async function sweepCampaign({
   const mediaIds: string[] = [];
   if (automation.postId) {
     mediaIds.push(automation.postId);
-    mediaIds.push(...(await adMediaFor(automation.postId)));
+    mediaIds.push(...(adMedia.get(automation.postId) ?? []));
   } else if (automation.matchAnyPost) {
     try {
       const media = await getUserMedia({
@@ -310,7 +336,11 @@ async function sweepCampaign({
 }
 
 /**
- * Ad copies of a post, as seen in webhooks already received.
+ * Ad copies of each post, as seen in webhooks already received.
+ *
+ * Asked once per sweep for every campaign's post together. The ids live inside
+ * the JSON payload, so each call reads the whole WebhookEvent table; asking per
+ * campaign meant hundreds of full reads every five minutes.
  *
  * Boosting a post gives it a second media id: comments left on the ad arrive
  * with the ad's `media.id` and the post's id in `original_media_id`. The sweep
@@ -324,33 +354,39 @@ async function sweepCampaign({
  * a single comment on it has arrived. That is enough for the failure being
  * covered here, where some webhooks arrive and others do not.
  */
-export async function adMediaFor(postId: string): Promise<string[]> {
+export async function adMediaFor(
+  postIds: string[]
+): Promise<Map<string, string[]>> {
+  const adMedia = new Map<string, string[]>();
+  if (postIds.length === 0) return adMedia;
   try {
-    const rows = await prisma.$queryRaw<{ mediaId: string | null }[]>`
-      SELECT DISTINCT change->'value'->'media'->>'id' AS "mediaId"
+    const rows = await prisma.$queryRaw<
+      { postId: string; mediaId: string | null }[]
+    >`
+      SELECT DISTINCT change->'value'->'media'->>'original_media_id' AS "postId",
+             change->'value'->'media'->>'id' AS "mediaId"
       FROM "WebhookEvent" w,
            jsonb_array_elements(w.payload::jsonb->'entry') entry,
            jsonb_array_elements(entry->'changes') change
       WHERE change->>'field' = 'comments'
-        AND change->'value'->'media'->>'original_media_id' = ${postId}
+        AND change->'value'->'media'->>'original_media_id' = ANY(${postIds}::text[])
         AND w."createdAt" > now() - interval '90 days'
     `;
-    return rows
-      .map((r) => r.mediaId)
-      .filter((id): id is string => Boolean(id) && id !== postId);
+    for (const { postId, mediaId } of rows) {
+      if (!mediaId || mediaId === postId) continue;
+      adMedia.set(postId, [...(adMedia.get(postId) ?? []), mediaId]);
+    }
   } catch {
-    // A failure here must not stop the sweep: the post itself is still checked.
-    return [];
+    // A failure here must not stop the sweep: the posts themselves are still checked.
   }
+  return adMedia;
 }
 
+/** Logs a sweep that queued comments. Failures go through sweep-failures. */
 async function recordSweep(
   workspaceId: string,
   stat: SweepStat
 ): Promise<void> {
-  // Only log when something happened or something went wrong.
-  if (stat.enqueued === 0 && stat.errors.length === 0) return;
-
   await prisma.operationalEvent
     .create({
       data: {
