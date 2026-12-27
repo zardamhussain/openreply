@@ -12,6 +12,7 @@ import type { Locale } from "@/lib/i18n";
 import { useI18n } from "@/lib/i18n/provider";
 import { useEffect, useState } from "react";
 import AccountSelect from "@/components/account-select";
+import RefreshStatus from "@/components/refresh-status";
 import StatCard from "@/components/stat-card";
 import dynamic from "next/dynamic";
 import { fetchApi, peekApi } from "@/lib/api-cache";
@@ -26,8 +27,12 @@ type OverviewPayload = {
   success: boolean;
   data: OverviewResponse;
   error?: string;
+  /** Nothing saved yet; the first load is still running. */
+  pending?: boolean;
   accounts?: OverviewResponse["accounts"];
 };
+
+const READ_AGAIN_MS = 3_000;
 
 function overviewUrl(accountId: string, count: string) {
   const params = new URLSearchParams();
@@ -67,10 +72,25 @@ export default function OverviewPage() {
   const [error, setError] = useState<string | null>(null);
   const [selectedAccountId, setSelectedAccountId] = useState("all");
   const [count, setCount] = useState("50");
+  // Bumped to read the saved data again while a refresh is running.
+  const [reads, setReads] = useState(0);
 
   useEffect(() => {
+    // The first load can take a while; ignore it once something else is chosen.
+    let current = true;
+    let timer: number | undefined;
+    const readAgain = () => {
+      timer = window.setTimeout(() => setReads((n) => n + 1), READ_AGAIN_MS);
+    };
     fetchApi<OverviewPayload>(overviewUrl(selectedAccountId, count))
       .then((res) => {
+        if (!current) return;
+        if (res.pending) {
+          readAgain();
+          return;
+        }
+        setLoading(false);
+        if (res.data?.freshness?.refreshing) readAgain();
         if (res.success) {
           setData(res.data);
           setFallbackAccounts(res.data.accounts ?? []);
@@ -80,9 +100,25 @@ export default function OverviewPage() {
           setError(res.error ?? "Failed to load overview");
         }
       })
-      .catch(() => setError("Failed to load overview"))
-      .finally(() => setLoading(false));
-  }, [selectedAccountId, count]);
+      .catch(() => {
+        if (!current) return;
+        setLoading(false);
+        // A failed re-read is no reason to take away what is on screen.
+        if (!peekApi(overviewUrl(selectedAccountId, count)))
+          setError("Failed to load overview");
+      });
+    return () => {
+      current = false;
+      window.clearTimeout(timer);
+    };
+  }, [selectedAccountId, count, reads]);
+
+  async function handleRefresh() {
+    await fetchApi(`${overviewUrl(selectedAccountId, count)}&refresh=1`).catch(
+      () => null
+    );
+    setReads((n) => n + 1);
+  }
 
   function handleAccountChange(accountId: string) {
     setLoading(true);
@@ -96,13 +132,18 @@ export default function OverviewPage() {
 
   if (loading) {
     return (
-      <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3 sm:gap-4">
-        {[...Array(6)].map((_, i) => (
-          <div key={i} className="panel rounded p-4 h-24 sm:p-5">
-            <div className="h-4 w-16 bg-surface-hover rounded" />
-            <div className="mt-3 h-6 w-20 bg-surface-hover/60 rounded" />
-          </div>
-        ))}
+      <div className="space-y-4">
+        <p role="status" className="text-sm text-muted">
+          {t("Loading from Instagram. The first time can take a little while.")}
+        </p>
+        <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3 sm:gap-4">
+          {[...Array(6)].map((_, i) => (
+            <div key={i} className="panel rounded p-4 h-24 sm:p-5">
+              <div className="h-4 w-16 bg-surface-hover rounded" />
+              <div className="mt-3 h-6 w-20 bg-surface-hover/60 rounded" />
+            </div>
+          ))}
+        </div>
       </div>
     );
   }
@@ -148,6 +189,7 @@ export default function OverviewPage() {
 
   return (
     <div className="space-y-8">
+      <RefreshStatus freshness={data.freshness} onRefresh={handleRefresh} />
       {data.limitations?.map(note => <p key={note} className="text-sm text-muted">{note}</p>)}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div className="min-w-0">

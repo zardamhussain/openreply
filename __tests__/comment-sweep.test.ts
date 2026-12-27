@@ -22,6 +22,8 @@ vi.mock("@/lib/queue/client", () => ({
 }));
 
 import type { reconcileComments as Sweep } from "@/lib/polling/comment-reconciler";
+import type { reserveRefreshBudget as Reserve } from "@/lib/provider-data/budget";
+import type { getUserMedia as Media } from "@/lib/instagram/provider";
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -29,6 +31,8 @@ const START = Date.UTC(2026, 11, 27, 12);
 const zernio = fakeZernio();
 let reconcileComments: typeof Sweep;
 let sweepShare: (value?: string) => number;
+let reserveRefreshBudget: typeof Reserve;
+let getUserMedia: typeof Media;
 
 function campaign(id: string, over: Record<string, unknown> = {}, account = "a1") {
   return {
@@ -87,6 +91,8 @@ beforeEach(async () => {
   // The sweep remembers ads, pauses and windows between runs; start clean.
   vi.resetModules();
   ({ reconcileComments, sweepShare } = await import("@/lib/polling/comment-reconciler"));
+  ({ reserveRefreshBudget } = await import("@/lib/provider-data/budget"));
+  ({ getUserMedia } = await import("@/lib/instagram/provider"));
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -108,6 +114,36 @@ describe("share of the limit", () => {
     await reconcileComments();
     await reconcileComments();
     expect(zernio.state.reads).toHaveLength(30);
+    expect(zernio.state.refused).toBe(0);
+  });
+
+  it("leaves room for replies with page refreshes running, also when two keys share one limit", async () => {
+    db.automation.findMany.mockResolvedValue([
+      ...Array.from({ length: 100 }, (_, i) => campaign(`a${i}`)),
+      ...Array.from({ length: 100 }, (_, i) => campaign(`b${i}`, {}, "a2")),
+    ]);
+    const contexts = ["key-a1", "key-a2"].map((apiKey) => ({
+      provider: "ZERNIO" as const, apiKey, accountId: "x", instagramId: "x",
+    }));
+    // As the refresh worker does: up to 4 at once, each taking its call first.
+    const refresh = () =>
+      Promise.all(
+        [0, 1, 2, 3].map(async (i) => {
+          for (let n = 0; n < 15; n++)
+            if (!(await reserveRefreshBudget(contexts[i % 2], { main: 1 })))
+              await getUserMedia({ context: contexts[i % 2], limit: 1 });
+        })
+      );
+    const mostUsed = async (poolOf: (key: string) => string, otherUse: number) => {
+      vi.advanceTimersByTime(MINUTE);
+      Object.assign(zernio.state, { poolOf, otherUse, mostUsed: 0 });
+      await Promise.all([reconcileComments(), refresh()]);
+      return zernio.state.mostUsed;
+    };
+    expect(await mostUsed((key) => key, 0)).toBe(30);
+    // One call each may already be on its way when the count reaches half.
+    expect(await mostUsed(() => "shared", 0)).toBeLessThanOrEqual(36);
+    expect(await mostUsed(() => "shared", 35)).toBeLessThanOrEqual(41);
     expect(zernio.state.refused).toBe(0);
   });
 

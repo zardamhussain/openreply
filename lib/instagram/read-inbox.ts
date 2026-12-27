@@ -1,5 +1,5 @@
 import * as meta from "@/lib/meta/client";
-import { zernioRequest } from "@/lib/zernio/client";
+import { zernioRequest, ZernioApiError } from "@/lib/zernio/client";
 import type { InstagramContext } from "./context";
 
 export async function getConversations({
@@ -19,10 +19,18 @@ export async function getConversations({
       updatedTime: string;
       lastMessage: string;
     }[];
+    meta?: { accountsQueried?: number; accountsFailed?: number };
   }>({
     apiKey: context.apiKey,
     path: `/inbox/conversations?accountId=${encodeURIComponent(context.accountId)}&limit=50`,
   });
+  // An account whose Instagram session ended is skipped, not refused: Zernio
+  // answers 200 with an empty list. Do not pass that off as an empty inbox.
+  if (result.data.length === 0) {
+    if (result.meta?.accountsQueried === 0)
+      throw new meta.TokenExpiredError("Zernio did not query this account");
+    if (result.meta?.accountsFailed) throw new ZernioApiError(502);
+  }
   // The list has no sender for lastMessage. Leave the optional preview absent
   // rather than attribute it to the wrong person or fetch every full thread.
   return result.data.map((c) => ({

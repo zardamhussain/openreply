@@ -2,52 +2,18 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCurrentWorkspaceId } from "@/lib/auth";
 import { prisma } from "@/lib/db/client";
 import { getWorkspaceInstagramAccount } from "@/lib/instagram-accounts";
+import type { Freshness } from "@/lib/provider-data/freshness";
 import {
-  getAllUserMedia,
-  getMediaInsights,
-  PermissionError,
-  TokenExpiredError,
-  type InstagramMedia,
-} from "@/lib/instagram/provider";
-import { createInstagramContext } from "@/lib/instagram/provider";
+  MAX_POSTS,
+  overviewKey,
+  sumPosts,
+  type OverviewSnapshot,
+} from "@/lib/provider-data/overview";
+import { loadSaved } from "@/lib/provider-data/view";
 import {
-  ensureFollowerHistory,
   getFollowerHistory,
   type FollowerHistoryPoint,
 } from "@/lib/reports/follower-history";
-
-// Allow time for paginated media + per-post insight calls on larger accounts.
-export const maxDuration = 60;
-
-// Safety ceiling for "all time": bounds pagination and the number of
-// per-media insight requests so we can't hammer the API or time out.
-const MAX_POSTS = 500;
-
-// How many insight requests to run at once.
-const INSIGHTS_CONCURRENCY = 8;
-
-/** Map over items with a bounded number of in-flight async operations. */
-async function mapWithConcurrency<T, R>(
-  items: T[],
-  limit: number,
-  fn: (item: T, index: number) => Promise<R>
-): Promise<R[]> {
-  const results = new Array<R>(items.length);
-  let cursor = 0;
-
-  async function worker() {
-    while (cursor < items.length) {
-      const index = cursor++;
-      results[index] = await fn(items[index], index);
-    }
-  }
-
-  const workers = Array.from({ length: Math.min(limit, items.length) }, () =>
-    worker()
-  );
-  await Promise.all(workers);
-  return results;
-}
 
 export interface OverviewPost {
   id: string;
@@ -90,10 +56,7 @@ export interface OverviewResponse {
   posts: OverviewPost[];
   provider?: "META" | "ZERNIO";
   limitations?: string[];
-}
-
-function isVideoLike(media: InstagramMedia): boolean {
-  return media.media_product_type === "REELS" || media.media_type === "VIDEO";
+  freshness: Freshness;
 }
 
 export async function GET(request: NextRequest) {
@@ -130,174 +93,72 @@ export async function GET(request: NextRequest) {
     select: { id: true, username: true, platformUserId: true },
   });
 
-  try {
-    const accessToken = await createInstagramContext(account);
-
-    // `count` is either "all" or a positive integer (last N posts).
-    const countParam = request.nextUrl.searchParams.get("count");
-    const isAll = countParam === "all";
-    const parsedCount = countParam ? Number.parseInt(countParam, 10) : NaN;
-    const requestedCount: "all" | number = isAll
+  // `count` is either "all" or a positive integer (last N posts).
+  const countParam = request.nextUrl.searchParams.get("count");
+  const parsedCount = countParam ? Number.parseInt(countParam, 10) : NaN;
+  const requestedCount: "all" | number =
+    countParam === "all"
       ? "all"
       : Number.isFinite(parsedCount)
         ? Math.max(parsedCount, 1)
         : 50;
 
-    const target = isAll
-      ? MAX_POSTS
-      : Math.min(requestedCount as number, MAX_POSTS);
+  const saved = await loadSaved<OverviewSnapshot>(
+    {
+      workspaceId,
+      socialAccountId: account.id,
+      kind: "overview",
+      key: overviewKey(account.provider, requestedCount),
+    },
+    account.updatedAt,
+    { force: request.nextUrl.searchParams.get("refresh") === "1" }
+  );
 
-    const media = await getAllUserMedia({ context: accessToken, max: target });
-    const truncated =
-      media.length >= MAX_POSTS ||
-      (account.provider === "ZERNIO" && media.length >= 25);
-
-    // Likes and comments come free with basic media fields. Views / reach /
-    // saved / shares require the insights permission, so fetch them per media
-    // (bounded concurrency) and degrade gracefully if the token was granted
-    // before that scope.
-    let insightsAvailable = false;
-    let permissionDenied = false;
-
-    const fetchInsight = async (m: InstagramMedia) => {
-      const metrics = isVideoLike(m)
-        ? ["views", "reach", "saved", "shares", "total_interactions"]
-        : ["reach", "saved", "shares", "total_interactions"];
-      try {
-        const data = await getMediaInsights({
-          context: accessToken,
-          mediaId: m.id,
-          metrics,
-        });
-        insightsAvailable = true;
-        return data;
-      } catch (err) {
-        if (err instanceof PermissionError) permissionDenied = true;
-        return null;
-      }
-    };
-
-    let insights: Awaited<ReturnType<typeof fetchInsight>>[];
-    if (account.provider === "ZERNIO" && media.length > 1) {
-      // Probe one post first: without the Zernio Analytics add-on every
-      // per-post insights request fails, so avoid fanning out 25 wasted calls.
-      const first = await fetchInsight(media[0]);
-      insights = first
-        ? [
-            first,
-            ...(await mapWithConcurrency(
-              media.slice(1),
-              INSIGHTS_CONCURRENCY,
-              (m) => fetchInsight(m)
-            )),
-          ]
-        : media.map(() => null);
-    } else {
-      insights = await mapWithConcurrency(
-        media,
-        INSIGHTS_CONCURRENCY,
-        (m) => fetchInsight(m)
-      );
-    }
-
-    const posts: OverviewPost[] = media.map((m, i) => {
-      const ins = insights[i];
-      const likes = m.like_count ?? 0;
-      const comments = m.comments_count ?? 0;
-      return {
-        id: m.id,
-        caption: m.caption?.trim().slice(0, 120) ?? null,
-        permalink: m.permalink ?? null,
-        thumbnailUrl: m.thumbnail_url ?? m.media_url ?? null,
-        mediaType: m.media_product_type ?? m.media_type,
-        timestamp: m.timestamp,
-        views: ins?.views ?? null,
-        reach: ins?.reach ?? null,
-        likes,
-        comments,
-        saved: ins?.saved ?? null,
-        shares: ins?.shares ?? null,
-      };
-    });
-
-    const totals = posts.reduce(
-      (acc, p) => {
-        acc.posts += 1;
-        acc.views += p.views ?? 0;
-        acc.reach += p.reach ?? 0;
-        acc.likes += p.likes;
-        acc.comments += p.comments;
-        acc.saved += p.saved ?? 0;
-        acc.shares += p.shares ?? 0;
-        acc.interactions +=
-          p.likes + p.comments + (p.saved ?? 0) + (p.shares ?? 0);
-        return acc;
-      },
-      {
-        posts: 0,
-        views: 0,
-        reach: 0,
-        likes: 0,
-        comments: 0,
-        saved: 0,
-        shares: 0,
-        interactions: 0,
-      }
-    );
-
-    // Followers is a point-in-time figure and deliberately not part of
-    // `totals`, which sums over the selected posts. A failure here must not
-    // take down the rest of the overview.
-    let followers: number | null = null;
-    let followerHistory: FollowerHistoryPoint[] = [];
-    try {
-      followers = await ensureFollowerHistory(
-        { id: account.id, instagramId: account.platformUserId },
-        accessToken
-      );
-      followerHistory = await getFollowerHistory(account.id);
-    } catch (err) {
-      console.warn(
-        "[Instagram Overview] Follower history unavailable:",
-        err instanceof Error ? err.message : err
-      );
-    }
-
-    const data: OverviewResponse = {
-      account: { id: account.id, username: account.username },
-      accounts,
-      requestedCount,
-      provider: account.provider,
-      limitations:
-        account.provider === "ZERNIO"
-          ? [
-              "Post reporting covers the 25 most recent Instagram posts.",
-              "Insights and follower history require the Zernio Analytics add-on and reflect its last sync. Missing metrics remain unavailable.",
-            ]
-          : [],
-      truncated,
-      insightsAvailable: insightsAvailable && !permissionDenied,
-      followers,
-      followerHistory,
-      totals,
-      posts,
-    };
-
-    return NextResponse.json({ success: true, data });
-  } catch (err) {
-    console.error("[Instagram Overview] Error:", err);
-    const errorMessage =
-      err instanceof TokenExpiredError
-        ? `@${account.username} session expired. Reconnect it in Settings or switch accounts.`
-        : "Failed to load Instagram overview";
+  if (saved.status !== "ready") {
+    const pending = saved.status === "pending";
     return NextResponse.json(
       {
         success: false,
-        error: errorMessage,
+        pending,
+        error: saved.message,
         account: { id: account.id, username: account.username },
         accounts,
       },
-      { status: err instanceof TokenExpiredError ? 401 : 500 }
+      {
+        status: pending
+          ? 202
+          : saved.code === "EXPIRED"
+            ? 401
+            : saved.code === "RATE_LIMITED"
+              ? 503
+              : 500,
+      }
     );
   }
+
+  const target = requestedCount === "all" ? MAX_POSTS : requestedCount;
+  const posts = saved.data.posts.slice(0, target);
+  const isZernio = account.provider === "ZERNIO";
+  const data: OverviewResponse = {
+    account: { id: account.id, username: account.username },
+    accounts,
+    requestedCount,
+    provider: account.provider,
+    limitations: isZernio
+      ? [
+          "Post reporting covers the 25 most recent Instagram posts.",
+          "Insights and follower history require the Zernio Analytics add-on and reflect its last sync. Missing metrics remain unavailable.",
+        ]
+      : [],
+    truncated: posts.length >= MAX_POSTS || (isZernio && posts.length >= 25),
+    insightsAvailable: saved.data.insightsAvailable,
+    followers: saved.data.followers,
+    followerHistory: await getFollowerHistory(account.id),
+    // Followers is a point-in-time figure and deliberately not part of
+    // `totals`, which sums over the selected posts.
+    totals: sumPosts(posts),
+    posts,
+    freshness: saved.freshness,
+  };
+  return NextResponse.json({ success: true, data });
 }

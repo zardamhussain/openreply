@@ -27,6 +27,10 @@ export function fakeZernio() {
     /** Requests other parts of the app make at the start of each minute. */
     otherUse: 0,
     pageSize: 42,
+    /** Keys of one Zernio workspace share its limit. By default each has its own. */
+    poolOf: (key: string) => key,
+    /** The most any limit was used in a minute, `otherUse` included. */
+    mostUsed: 0,
     reset() {
       used.clear();
       state.reads = [];
@@ -36,16 +40,20 @@ export function fakeZernio() {
       state.failing.clear();
       state.otherUse = 0;
       state.pageSize = 42;
+      state.poolOf = (key) => key;
+      state.mostUsed = 0;
     },
   };
   const fetchMock = vi.fn(async (input: string, init: RequestInit) => {
     const url = new URL(input);
     const key = new Headers(init.headers).get("authorization")!;
+    const pool = state.poolOf(key);
     const now = Date.now();
     const minute = Math.floor(now / MINUTE);
     const reset = (minute + 1) * MINUTE;
-    const count = (used.get(`${key}:${minute}`) ?? state.otherUse) + 1;
-    used.set(`${key}:${minute}`, count);
+    const count = (used.get(`${pool}:${minute}`) ?? state.otherUse) + 1;
+    used.set(`${pool}:${minute}`, count);
+    state.mostUsed = Math.max(state.mostUsed, count);
     const headers = {
       "x-ratelimit-limit": "60",
       "x-ratelimit-remaining": String(Math.max(0, 60 - count)),

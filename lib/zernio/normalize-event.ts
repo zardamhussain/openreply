@@ -21,7 +21,7 @@ const envelopeSchema = z.object({
   }).optional(),
   message: z.object({
     conversationId: z.string().min(1).optional(), platformMessageId: z.string().min(1), direction: z.enum(['incoming', 'outgoing']),
-    text: z.string().nullable(), sender: z.object({ id: z.string().min(1) }),
+    text: z.string().nullable(), sentAt: z.string().nullish(), sender: z.object({ id: z.string().min(1) }),
   }).optional(),
   conversation: z.object({ id: z.string().optional(), participantId: z.string().nullish() }).optional(),
   metadata: z.object({ postbackPayload: z.string().optional(), postbackTitle: z.string().optional() }).nullish(),
@@ -57,9 +57,11 @@ export function normalizeZernioEvent({ payload, account }: {
   } else if (event === 'message.received' && message?.direction === 'incoming') {
     const sender = { id: message.sender.id };
     const conversationId = message.conversationId ?? conversation?.id;
+    const sentAt = Date.parse(message.sentAt ?? '');
+    const time = Number.isFinite(sentAt) ? { timestamp: sentAt } : {};
     entry.messaging = [metadata?.postbackPayload
-      ? { conversationId, sender, postback: { mid: message.platformMessageId, payload: metadata.postbackPayload, title: metadata.postbackTitle } }
-      : { conversationId, sender, message: { mid: message.platformMessageId, text: message.text ?? '' } }];
+      ? { ...time, conversationId, sender, postback: { mid: message.platformMessageId, payload: metadata.postbackPayload, title: metadata.postbackTitle } }
+      : { ...time, conversationId, sender, message: { mid: message.platformMessageId, text: message.text ?? '' } }];
   } else if (event === 'message.read' && conversation?.participantId) {
     const watermark = statusAt ? Date.parse(statusAt) : undefined;
     entry.messaging = [{ conversationId: conversation.id, sender: { id: conversation.participantId }, read: { watermark: watermark !== undefined && Number.isFinite(watermark) ? watermark : undefined } }];

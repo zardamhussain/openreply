@@ -29,13 +29,33 @@ For the step-by-step setup, see [setup.md](setup.md).
   queue, sends the DMs, runs the polling reconciler, and performs the follow-gate
   `is_user_follow_business` checks. **Must stay always-on**, so it cannot run on
   Vercel — it needs an always-on host.
-- **PostgreSQL**: campaigns, DM logs, accounts, sessions, tracked links, click events.
+- **PostgreSQL**: campaigns, DM logs, accounts, sessions, tracked links, click events,
+  and the saved copy of Overview and Inbox data (see below).
 - **Redis**: the BullMQ send queue and the per-account rate limiter. Must speak the
   native Redis protocol over TCP (an HTTP-only Redis will not work with BullMQ).
 
 The web app and the worker must share the same `DATABASE_URL`, `REDIS_URL`, and
 `ENCRYPTION_KEY`. The web app stores the encrypted Instagram token; the worker
 decrypts it to send. Different keys mean every send fails to decrypt.
+
+## Saved Overview and Inbox data
+
+Overview and Inbox answer from the `ProviderSnapshot` table, so they open at once
+even when Instagram or Zernio is slow or failing. `lib/provider-data/` holds it all.
+
+- **Refresh**: a page that reads data past its age (Inbox 1 minute, Overview 15
+  minutes) queues a job on the `provider-refresh` BullMQ queue. The worker runs it,
+  apart from the DM queue. One job per account and view, however many tabs ask.
+- **New messages**: webhooks and sent replies are written into the saved copy
+  directly, with no provider call, and mark it for a refresh.
+- **Limits**: of Zernio's 60 requests a minute, refreshes use at most 20, plus 30
+  analytics requests, which Zernio counts apart. Refreshes and the comment sweep
+  together use at most half of the 60, and both stop while less than half is
+  left, so comment and DM automations go first. See `lib/zernio/rate-window.ts`.
+- **Failures**: the saved copy stays, with its age and the reason in `freshness`.
+- **Deletion**: rows belong to the account and go when it is disconnected.
+- **The worker must be running**. Without it, saved data stays as it is and a first
+  visit reports that the worker is not running.
 
 ## Reference free deployment
 

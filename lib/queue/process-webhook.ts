@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/db/client';
 import { getDMQueue, MESSAGE_JOB_NAME, POSTBACK_JOB_NAME } from '@/lib/queue/client';
 import { parseCommentEvents, parseMessageEvents, parsePostbackEvents, parseReadEvents } from '@/lib/meta/webhook';
+import { applyWebhookToInbox } from '@/lib/provider-data/inbox';
 import { Prisma, AccountProvider } from '@/app/generated/prisma/client';
 
 const OPENING_DM_READ_FALLBACK_DELAY_MS = 5 * 60 * 1000;
@@ -191,6 +192,7 @@ export async function processInstagramWebhook({ payload: incoming, provider, wor
       },
     });
 
+    await applyWebhookToInbox(payload.entry, accountMap, provider);
     return;
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown error";

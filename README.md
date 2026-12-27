@@ -47,7 +47,7 @@ OpenReply is built around Meta's official Instagram private replies. It does not
 - Campaign templates. Start from a preset instead of a blank form.
 - English, Traditional Chinese, Brazilian Portuguese and Russian interface, with a saved language preference. See [interface languages](docs/localization.md).
 - Read-only API and MCP for campaign settings, destination links and aggregate stats, with user OAuth sign-in for MCP and workspace service keys for REST. See [integrations](docs/integrations.md).
-- Inbox. Read your Instagram DM conversations and reply from the dashboard, inside Meta's 24-hour messaging window. Cached so it loads instantly on repeat visits.
+- Inbox. Read your Instagram DM conversations and reply from the dashboard, inside Meta's 24-hour messaging window. Opens from a saved copy that refreshes in the background.
 - DM logs. Every send, skip, and failure is logged with a reason.
 - Self-comment filtering. Your own comments never trigger a reply, since Meta rejects DMing yourself anyway.
 

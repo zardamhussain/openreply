@@ -531,5 +531,13 @@
   "Use this when the video shows realistic content that was altered or generated. YouTube adds a disclosure label; videos created with PhotoGPT usually need it.": "Укажите это, если видео содержит реалистичный изменённый или сгенерированный контент. YouTube добавит метку раскрытия; видео, созданные в PhotoGPT, обычно требуют этого.",
   "Theme: system": "Тема: системная",
   "Theme: light": "Тема: светлая",
-  "Theme: dark": "Тема: тёмная"
+  "Theme: dark": "Тема: тёмная",
+  "Updated {time}": "Обновлено: {time}",
+  "Refreshing…": "Обновление…",
+  "This account's session expired. Reconnect it in Settings.": "Сеанс этого аккаунта истёк. Подключите его заново в настройках.",
+  "Instagram is limiting requests. Showing saved data.": "Instagram ограничивает запросы. Показаны сохранённые данные.",
+  "Could not refresh. Showing saved data.": "Не удалось обновить. Показаны сохранённые данные.",
+  "Loading from Instagram. The first time can take a little while.": "Загрузка из Instagram. В первый раз это может занять некоторое время.",
+  "Failed to load messages": "Не удалось загрузить сообщения",
+  "Instagram's 24-hour reply window has closed. It may reject a message until this person writes again.": "24-часовое окно Instagram для ответа закрыто. Сообщение может быть отклонено, пока этот человек не напишет снова."
 }

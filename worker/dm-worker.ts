@@ -5,10 +5,12 @@ import { writeSweepFailures } from "@/lib/polling/sweep-failures";
 import { startEventCleanup } from "@/lib/ops/event-cleanup";
 import { attachPendingNextReels } from "@/lib/automation/attach-next-reel";
 import { startPostWorker } from "@/lib/posts/worker";
+import { startRefreshWorker } from "@/lib/provider-data/worker";
 import os from "node:os";
 
 const worker = createDMWorker();
 const posts = startPostWorker();
+const refreshes = startRefreshWorker();
 const startedAt = new Date().toISOString();
 const HEARTBEAT_INTERVAL_MS = 30_000;
 // Polling safety net for comments that webhooks miss. Runs in the worker because
@@ -76,7 +78,7 @@ async function shutdown(signal: string) {
   stopEventCleanup();
   // Before the slower closes, so repeats counted since the last write survive.
   await writeSweepFailures({ force: true });
-  await Promise.all([worker.close(), posts.close()]);
+  await Promise.all([worker.close(), posts.close(), refreshes.close()]);
   process.exit(0);
 }
 

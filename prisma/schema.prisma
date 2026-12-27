@@ -224,6 +224,7 @@ model SocialAccount {
   deliveryLogs      DeliveryLog[]
   linkClicks        LinkClick[]
   followerSnapshots FollowerSnapshot[]
+  providerSnapshots ProviderSnapshot[]
   postTargets        ScheduledPostTarget[]
   zernioConnection  ZernioConnection? @relation(fields: [zernioConnectionId], references: [id], onDelete: SetNull)
 
@@ -250,6 +251,38 @@ model FollowerSnapshot {
 
   @@unique([socialAccountId, date])
   @@index([socialAccountId])
+}
+
+/// The last answer Instagram or Zernio gave for one view of one account, so
+/// Overview and Inbox open without calling them. Rows go with the account:
+/// a refresh that finishes after a disconnect has nothing to attach to.
+model ProviderSnapshot {
+  id              String    @id @default(cuid())
+  workspaceId     String
+  socialAccountId String
+  /// "overview", "conversations" or "thread".
+  kind            String
+  /// Overview range or conversation id. Empty for the conversation list.
+  key             String    @default("")
+  /// Null until the first successful refresh.
+  data            Json?
+  /// When the refresh that produced `data` started.
+  fetchedAt       DateTime?
+  attemptedAt     DateTime?
+  /// Set when something newer than `data` is known to exist.
+  invalidatedAt   DateTime?
+  /// No refresh before this: backoff after a failure, or the rate budget.
+  nextAttemptAt   DateTime?
+  failures        Int       @default(0)
+  /// EXPIRED, RATE_LIMITED or PROVIDER. Null after a success.
+  errorCode       String?
+  errorMessage    String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  socialAccount SocialAccount @relation(fields: [socialAccountId], references: [id], onDelete: Cascade)
+
+  @@unique([socialAccountId, kind, key])
 }
 
 model Automation {

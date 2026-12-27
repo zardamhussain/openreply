@@ -60,7 +60,7 @@ import {
   savePostCheck,
 } from "@/lib/polling/sweep-schedule";
 import { ZernioApiError, ZernioRateLimitError } from "@/lib/zernio/client";
-import { takeZernioCall } from "@/lib/zernio/rate-window";
+import { takeZernioCalls } from "@/lib/zernio/rate-window";
 
 // Only consider comments from the last few days — older ones are outside
 // Instagram's private-reply window anyway, so a DM to them would just fail.
@@ -304,13 +304,14 @@ async function sweepAccount({
   const mayCall = async (finishing: boolean) =>
     runNow ||
     context.provider !== "ZERNIO" ||
-    takeZernioCall({
+    (await takeZernioCalls({
       apiKey: context.apiKey,
       purpose: "comment-sweep",
+      main: 1,
       share: sweepShare(),
       maxPerMinute: MAX_READS_PER_MINUTE,
       finishing,
-    });
+    })) === null;
 
   /** Logs the failure. Returns true when the account must stop for now. */
   function failed(error: unknown, affected: Campaign[], what: string): boolean {

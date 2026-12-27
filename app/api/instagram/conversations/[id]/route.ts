@@ -1,11 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentWorkspaceId } from "@/lib/auth";
 import { getWorkspaceInstagramAccount } from "@/lib/instagram-accounts";
+import type { Freshness } from "@/lib/provider-data/freshness";
+import { isKnownThread, type SnapshotRef } from "@/lib/provider-data/store";
 import {
-  getConversationMessages,
-  MetaApiError,
-} from "@/lib/instagram/provider";
-import { createInstagramContext } from "@/lib/instagram/provider";
+  messagingWindow,
+  type MessagingWindow,
+  type ThreadSnapshot,
+} from "@/lib/provider-data/thread";
+import { loadSaved } from "@/lib/provider-data/view";
 
 export interface ThreadMessage {
   id: string;
@@ -17,6 +20,9 @@ export interface ThreadMessage {
 
 export interface ThreadResponse {
   messages: ThreadMessage[];
+  /** For information. Instagram still decides when a message is sent. */
+  messagingWindow: MessagingWindow;
+  freshness: Freshness;
 }
 
 type RouteProps = { params: Promise<{ id: string }> };
@@ -44,33 +50,42 @@ export async function GET(request: NextRequest, { params }: RouteProps) {
     );
   }
 
-  try {
-    const accessToken = await createInstagramContext(account);
-    const raw = await getConversationMessages({
-      context: accessToken,
-      conversationId: conversationId,
-    });
-
-    // The API returns newest-first; reverse to read top-to-bottom.
-    const messages: ThreadMessage[] = raw
-      .map((m) => ({
-        id: m.id,
-        text: m.message ?? "",
-        fromMe: m.from?.id === account.platformUserId,
-        fromUsername: m.from?.username ?? null,
-        createdTime: m.created_time ?? null,
-      }))
-      .reverse();
-
-    const data: ThreadResponse = { messages };
-    return NextResponse.json({ success: true, data });
-  } catch (err) {
-    console.error("[Conversation Messages] Error:", err);
-    const message =
-      err instanceof MetaApiError ? err.message : "Failed to load messages";
+  const ref: SnapshotRef = {
+    workspaceId,
+    socialAccountId: account.id,
+    kind: "thread",
+    key: conversationId,
+  };
+  if (!(await isKnownThread(ref))) {
     return NextResponse.json(
-      { success: false, error: message },
-      { status: 500 }
+      { success: false, error: "Conversation not found." },
+      { status: 404 }
     );
   }
+
+  const saved = await loadSaved<ThreadSnapshot>(ref, account.updatedAt, {
+    force: request.nextUrl.searchParams.get("refresh") === "1",
+  });
+  if (saved.status !== "ready") {
+    const pending = saved.status === "pending";
+    return NextResponse.json(
+      { success: false, pending, error: saved.message },
+      { status: pending ? 202 : 500 }
+    );
+  }
+
+  const data: ThreadResponse = {
+    messages: saved.data.messages.map(
+      ({ id, text, fromMe, fromUsername, createdTime }) => ({
+        id,
+        text,
+        fromMe,
+        fromUsername,
+        createdTime,
+      })
+    ),
+    messagingWindow: messagingWindow(saved.data, saved.freshness),
+    freshness: saved.freshness,
+  };
+  return NextResponse.json({ success: true, data });
 }

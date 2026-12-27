@@ -47,7 +47,7 @@ export interface WebhookCommentEvent {
   originalMediaId?: string;
 }
 
-interface WebhookEntry {
+export interface WebhookEntry {
   id: string;
   time: number;
   changes?: Array<{
@@ -73,6 +73,8 @@ interface WebhookEntry {
   }>;
   messaging?: Array<{
     conversationId?: string;
+    /** When the message was sent, in milliseconds. */
+    timestamp?: number;
     sender?: { id?: string };
     recipient?: { id?: string };
     postback?: { mid?: string; title?: string; payload?: string };

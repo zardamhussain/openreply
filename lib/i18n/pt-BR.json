@@ -531,5 +531,13 @@
   "Private": "Privado",
   "Theme: system": "Tema: sistema",
   "Theme: light": "Tema: claro",
-  "Theme: dark": "Tema: escuro"
+  "Theme: dark": "Tema: escuro",
+  "Updated {time}": "Atualizado: {time}",
+  "Refreshing…": "Atualizando…",
+  "This account's session expired. Reconnect it in Settings.": "A sessão desta conta expirou. Reconecte-a em Configurações.",
+  "Instagram is limiting requests. Showing saved data.": "O Instagram está limitando as solicitações. Exibindo dados salvos.",
+  "Could not refresh. Showing saved data.": "Não foi possível atualizar. Exibindo dados salvos.",
+  "Loading from Instagram. The first time can take a little while.": "Carregando do Instagram. A primeira vez pode demorar um pouco.",
+  "Failed to load messages": "Falha ao carregar as mensagens",
+  "Instagram's 24-hour reply window has closed. It may reject a message until this person writes again.": "A janela de 24 horas do Instagram para respostas foi encerrada. Ele pode recusar mensagens até que esta pessoa escreva novamente."
 }

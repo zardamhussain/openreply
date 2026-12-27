@@ -531,5 +531,13 @@
   "Use this when the video shows realistic content that was altered or generated. YouTube adds a disclosure label; videos created with PhotoGPT usually need it.": "當影片包含經過修改或生成、看起來很真實的內容時請勾選。YouTube 會加上揭露標籤；用 PhotoGPT 製作的影片通常需要。",
   "Theme: system": "佈景主題：跟隨系統",
   "Theme: light": "佈景主題：淺色",
-  "Theme: dark": "佈景主題：深色"
+  "Theme: dark": "佈景主題：深色",
+  "Updated {time}": "更新於 {time}",
+  "Refreshing…": "正在重新整理…",
+  "This account's session expired. Reconnect it in Settings.": "此帳號的登入階段已過期。請在「設定」中重新連接。",
+  "Instagram is limiting requests. Showing saved data.": "Instagram 正在限制請求。目前顯示已儲存的資料。",
+  "Could not refresh. Showing saved data.": "無法重新整理。目前顯示已儲存的資料。",
+  "Loading from Instagram. The first time can take a little while.": "正在從 Instagram 載入。第一次可能需要一點時間。",
+  "Failed to load messages": "無法載入訊息",
+  "Instagram's 24-hour reply window has closed. It may reject a message until this person writes again.": "Instagram 的 24 小時回覆期限已過。在對方再次傳訊前，Instagram 可能會拒絕訊息。"
 }

@@ -13,9 +13,15 @@ export function fakeRedis() {
       for (const field of fields) delete hash[field];
       return fields.length;
     },
-    incr: async (key: string) => {
-      counters.set(key, (counters.get(key) ?? 0) + 1);
-      return counters.get(key)!;
+    /** Only the script in rate-window.ts: add to every counter, or to none. */
+    eval: async (_script: string, n: number, ...args: (string | number)[]) => {
+      const keys = args.slice(0, n).map(String);
+      const add = args.slice(n, 2 * n).map(Number);
+      const most = args.slice(2 * n).map(Number);
+      const total = keys.map((key, i) => (counters.get(key) ?? 0) + add[i]);
+      if (total.some((value, i) => value > most[i])) return 0;
+      keys.forEach((key, i) => counters.set(key, total[i]));
+      return 1;
     },
     expire: async () => 1,
     clear: () => {
