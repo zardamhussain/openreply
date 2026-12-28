@@ -42,6 +42,9 @@ const bodySchema = z.object({
   revision: z.number().int().positive().optional(),
   intent: z.enum(["draft", "schedule", "publish"]),
   caption: z.string().max(10000),
+  // No default: an omitted value keeps the request hash of existing callers, and
+  // keeps a saved disclosure when a caller that does not know the field edits the post.
+  aiGenerated: z.boolean().optional(),
   timezone: z.string().max(100),
   scheduledAt: z.iso.datetime().optional(),
   targets: z
@@ -292,6 +295,7 @@ export async function savePost(
       });
       const data = {
         caption: input.caption,
+        aiGenerated: input.aiGenerated ?? existing?.aiGenerated ?? false,
         timezone: input.timezone,
         scheduledAt,
         originalScheduledAt: existing?.originalScheduledAt ?? scheduledAt,
@@ -380,6 +384,7 @@ export async function actOnPost(
             createdById: userId,
             idempotencyKey,
             caption: post.caption,
+            aiGenerated: post.aiGenerated,
             timezone: post.timezone,
             media: {
               create: post.media.map(

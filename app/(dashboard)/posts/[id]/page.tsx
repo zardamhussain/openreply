@@ -9,6 +9,8 @@ import { postInclude } from "@/lib/posts/query";
 import { button, MediaPreview, label } from "@/components/posts/post-elements";
 import { publishingStatus } from "@/lib/posts/status";
 import { canEditPost } from "@/lib/posts/editable";
+import { aiLabelNote } from "@/components/posts/ai-label";
+import { getI18n } from "@/lib/i18n/server";
 import PostAction from "@/components/posts/post-action";
 
 export default async function PostDetails({
@@ -19,6 +21,7 @@ export default async function PostDetails({
   const context = await getCurrentWorkspaceContext();
   if (!context) redirect("/login");
   const { id } = await params;
+  const { t: translate } = await getI18n();
   const post = await prisma.scheduledPost.findFirst({
     where: { id, workspaceId: context.workspaceId },
     include: postInclude,
@@ -86,6 +89,12 @@ export default async function PostDetails({
           <h2 className="font-semibold">
             {label(t.platform)} · @{t.socialAccount?.username ?? "Disconnected"}
           </h2>
+          {post.aiGenerated && (
+            <p className="text-sm text-muted">
+              {translate("AI-generated content")} ·{" "}
+              {translate(aiLabelNote(t.platform, t.provider))}
+            </p>
+          )}
           {t.videoTitle && (
             <p className="font-medium">Title · {t.videoTitle}</p>
           )}

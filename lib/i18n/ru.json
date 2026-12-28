@@ -563,5 +563,11 @@
   "Could not refresh. Showing saved data.": "Не удалось обновить. Показаны сохранённые данные.",
   "Loading from Instagram. The first time can take a little while.": "Загрузка из Instagram. В первый раз это может занять некоторое время.",
   "Failed to load messages": "Не удалось загрузить сообщения",
-  "Instagram's 24-hour reply window has closed. It may reject a message until this person writes again.": "24-часовое окно Instagram для ответа закрыто. Сообщение может быть отклонено, пока этот человек не напишет снова."
+  "Instagram's 24-hour reply window has closed. It may reject a message until this person writes again.": "24-часовое окно Instagram для ответа закрыто. Сообщение может быть отклонено, пока этот человек не напишет снова.",
+  "AI-generated content": "Контент, созданный ИИ",
+  "Asks each platform to show its own AI label on the published post. Your caption stays the same. OpenReply cannot change this after publishing.": "Просит каждую платформу показать собственную метку ИИ на опубликованном посте. Подпись не изменится. После публикации изменить это в OpenReply нельзя.",
+  "AI label requested": "Метка ИИ запрошена",
+  "Sent as YouTube's altered or synthetic content disclosure": "Отправляется как отметка YouTube об изменённом или синтетическом контенте",
+  "Not available here. This post publishes without an AI label.": "Здесь недоступно. Этот пост будет опубликован без метки ИИ.",
+  "Already covered by the AI-generated content switch above.": "Уже учтено переключателем «Контент, созданный ИИ» выше."
 }

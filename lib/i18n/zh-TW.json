@@ -563,5 +563,11 @@
   "Could not refresh. Showing saved data.": "無法重新整理。目前顯示已儲存的資料。",
   "Loading from Instagram. The first time can take a little while.": "正在從 Instagram 載入。第一次可能需要一點時間。",
   "Failed to load messages": "無法載入訊息",
-  "Instagram's 24-hour reply window has closed. It may reject a message until this person writes again.": "Instagram 的 24 小時回覆期限已過。在對方再次傳訊前，Instagram 可能會拒絕訊息。"
+  "Instagram's 24-hour reply window has closed. It may reject a message until this person writes again.": "Instagram 的 24 小時回覆期限已過。在對方再次傳訊前，Instagram 可能會拒絕訊息。",
+  "AI-generated content": "AI 生成內容",
+  "Asks each platform to show its own AI label on the published post. Your caption stays the same. OpenReply cannot change this after publishing.": "請各平台在已發佈的貼文上顯示其 AI 標籤。你的說明文字不會變更。發佈後無法在 OpenReply 中變更此設定。",
+  "AI label requested": "已要求顯示 AI 標籤",
+  "Sent as YouTube's altered or synthetic content disclosure": "以 YouTube 的「經過修改或合成的內容」聲明送出",
+  "Not available here. This post publishes without an AI label.": "此處無法使用。這則貼文發佈時不會附上 AI 標籤。",
+  "Already covered by the AI-generated content switch above.": "上方的「AI 生成內容」開關已涵蓋此項。"
 }

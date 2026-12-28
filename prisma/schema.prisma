@@ -590,6 +590,8 @@ model ScheduledPost {
   createdById         String?
   createdBy           User?                 @relation(fields: [createdById], references: [id], onDelete: SetNull)
   caption             String                @default("")
+  /// Asks every destination that supports it to show the platform's own AI label.
+  aiGenerated         Boolean               @default(false)
   originalScheduledAt DateTime?
   requestHash         String?
   scheduledAt         DateTime?

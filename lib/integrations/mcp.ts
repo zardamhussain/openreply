@@ -34,7 +34,7 @@ const targetItemSchema = {
     videoVisibility: { type: ["string", "null"], enum: ["public", "unlisted", "private", null] },
     videoCategoryId: { type: ["string", "null"], description: "YouTube category ID, e.g. '22' or '27'." },
     videoMadeForKids: { type: ["boolean", "null"] },
-    videoSyntheticMedia: { type: ["boolean", "null"], description: "Mark true for AI-generated or synthetic videos." },
+    videoSyntheticMedia: { type: ["boolean", "null"], description: "YouTube only: discloses realistic altered or synthetic content. aiGenerated on the post already covers it." },
     collaborators: {
       type: ["array", "null"],
       items: { type: "string" },
@@ -56,6 +56,11 @@ const targetItemSchema = {
 const postPayloadProperties = {
   intent: { type: "string", enum: ["draft", "schedule", "publish"] },
   caption: { type: "string" },
+  aiGenerated: {
+    type: "boolean",
+    description:
+      "Set true when the post contains AI-generated content, so Instagram and Threads show their own AI label and YouTube gets its altered or synthetic content disclosure. Applies to every target; the caption is never changed. Defaults to false on create_post; omitting it on update_post keeps the saved choice. OpenReply cannot change it after publishing.",
+  },
   timezone: { type: "string", description: "IANA timezone, e.g. 'Asia/Kolkata' or 'UTC'. Defaults to 'UTC'." },
   scheduledAt: { type: "string", description: "ISO-8601 UTC timestamp (required when intent is 'schedule')." },
   idempotencyKey: { type: "string", description: "Optional UUID for safe retries." },

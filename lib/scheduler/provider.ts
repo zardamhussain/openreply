@@ -8,6 +8,7 @@ import { createZernioContext } from "@/lib/zernio/context";
 import { zernioRequest, ZernioApiError } from "@/lib/zernio/client";
 import {
   publicMediaUrl,
+  supportsAiLabel,
   youtubeTitle,
   youtubeVisibility,
   type PublicationPlatform,
@@ -20,6 +21,8 @@ export type PublicationInput = Connection & {
   media: { url: string; mimeType: string; thumbnailUrl?: string | null }[];
   operationId: string;
   scheduledAt?: Date | null;
+  /** Show the platform's own AI label. Destinations without one publish without it. */
+  aiGenerated?: boolean;
   /** Instagram only: up to 3 collaborator usernames (without leading @). */
   collaborators?: string[];
   /** Instagram Reels only: Trial Reel graduation strategy. */
@@ -144,6 +147,12 @@ export async function validatePublishingCapability(input: Connection) {
     });
   }
 }
+function wantsAiLabel(input: PublicationInput) {
+  return (
+    input.aiGenerated === true &&
+    supportsAiLabel(input.platform, input.account.provider)
+  );
+}
 function publicationMediaUrls(input: PublicationInput) {
   try {
     return input.media.map((asset) => publicMediaUrl(asset.url));
@@ -223,6 +232,9 @@ export async function preparePublication(
       graduation_strategy: input.trialGraduationStrategy,
     });
   }
+  // Set on the post's own container only: Meta rejects it on carousel items.
+  if (wantsAiLabel(input))
+    params[ig ? "is_ai_generated" : "is_made_with_ai"] = "true";
   return make(params);
 }
 export async function checkPreparation(
@@ -294,8 +306,10 @@ export async function publishPrepared(
       ...(youtube && m.mimeType === "video/mp4" && m.thumbnailUrl
         ? { thumbnail: publicMediaUrl(m.thumbnailUrl) } : {}),
     }));
-    const instagramPlatformData =
-      input.platform === "INSTAGRAM"
+    const aiLabel = wantsAiLabel(input);
+    const metaPlatformData = {
+      ...(aiLabel ? { isAiGenerated: true } : {}),
+      ...(input.platform === "INSTAGRAM"
         ? {
             ...(input.collaborators?.length
               ? { collaborators: input.collaborators }
@@ -310,7 +324,8 @@ export async function publishPrepared(
                 }
               : {}),
           }
-        : null;
+        : {}),
+    };
     const response = await zernioRequest<{
       post?: RemotePost;
       postId?: string;
@@ -337,14 +352,13 @@ export async function publishPrepared(
                       : {}),
                     // Sent explicitly: YouTube may block views until this is set.
                     madeForKids: input.video?.madeForKids === true,
-                    ...(input.video?.syntheticMedia
+                    ...(aiLabel || input.video?.syntheticMedia
                       ? { containsSyntheticMedia: true }
                       : {}),
                   },
                 }
-              : instagramPlatformData &&
-                  Object.keys(instagramPlatformData).length > 0
-                ? { platformSpecificData: instagramPlatformData }
+              : Object.keys(metaPlatformData).length > 0
+                ? { platformSpecificData: metaPlatformData }
                 : {}),
           },
         ],

@@ -172,6 +172,32 @@ describe("MCP post scheduling tools", () => {
     );
   });
 
+  it("offers an optional aiGenerated on create_post and update_post and forwards it", async () => {
+    for (const name of ["create_post", "update_post"]) {
+      const schema = listTools(adminContext).find((t) => t.name === name)?.inputSchema as {
+        properties: Record<string, { type: string; description: string }>;
+        required: string[];
+      };
+      expect(schema.properties.aiGenerated.type).toBe("boolean");
+      expect(schema.properties.aiGenerated.description).toContain("AI-generated");
+      expect(schema.required).not.toContain("aiGenerated");
+    }
+    const post = {
+      intent: "draft",
+      caption: "x",
+      media: [],
+      targets: [{ socialAccountId: "ig-1" }],
+    };
+    mocks.savePost.mockResolvedValue({ id: "post-ai", revision: 1 });
+    await callTool(adminContext, "create_post", { ...post, aiGenerated: true });
+    await callTool(adminContext, "update_post", { ...post, id: "post-ai", revision: 1, aiGenerated: false });
+    await callTool(adminContext, "create_post", post);
+    const sent = mocks.savePost.mock.calls.map((call) => call[1]);
+    expect(sent[0].aiGenerated).toBe(true);
+    expect(sent[1].aiGenerated).toBe(false);
+    expect(sent[2]).not.toHaveProperty("aiGenerated");
+  });
+
   it("exposes and forwards Instagram collaborators on create_post and update_post", async () => {
     const tools = listTools(adminContext);
     for (const toolName of ["create_post", "update_post"]) {

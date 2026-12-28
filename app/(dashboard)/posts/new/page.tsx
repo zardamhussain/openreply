@@ -36,6 +36,7 @@ export default async function NewPost({
           id: post.id,
           revision: post.revision,
           caption: post.caption,
+          aiGenerated: post.aiGenerated,
           timezone: post.timezone,
           scheduledAt: post.scheduledAt?.toISOString(),
           media: post.media.map(({ url, mimeType, thumbnailUrl }) => ({ url, mimeType, thumbnailUrl })),

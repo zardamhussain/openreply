@@ -1,6 +1,26 @@
 export type PublicationPlatform = "INSTAGRAM" | "THREADS" | "YOUTUBE";
 export type TrialGraduationStrategy = "MANUAL" | "SS_PERFORMANCE";
 
+/**
+ * Whether a destination can carry the platform's own AI label. Adding a platform
+ * or a provider fails the typecheck until someone decides.
+ */
+const AI_LABEL_SUPPORT: Record<
+  PublicationPlatform,
+  Record<"META" | "ZERNIO", boolean>
+> = {
+  INSTAGRAM: { META: true, ZERNIO: true },
+  THREADS: { META: true, ZERNIO: true },
+  // YouTube has no direct connection.
+  YOUTUBE: { META: false, ZERNIO: true },
+};
+
+export function supportsAiLabel(platform: string, provider: string): boolean {
+  const providers: Record<string, boolean> | undefined =
+    AI_LABEL_SUPPORT[platform as PublicationPlatform];
+  return providers?.[provider] === true;
+}
+
 export const YOUTUBE_TITLE_LIMIT = 100;
 export const YOUTUBE_DESCRIPTION_LIMIT = 5000;
 export const INSTAGRAM_COLLABORATORS_LIMIT = 3;

@@ -563,5 +563,11 @@
   "Could not refresh. Showing saved data.": "Não foi possível atualizar. Exibindo dados salvos.",
   "Loading from Instagram. The first time can take a little while.": "Carregando do Instagram. A primeira vez pode demorar um pouco.",
   "Failed to load messages": "Falha ao carregar as mensagens",
-  "Instagram's 24-hour reply window has closed. It may reject a message until this person writes again.": "A janela de 24 horas do Instagram para respostas foi encerrada. Ele pode recusar mensagens até que esta pessoa escreva novamente."
+  "Instagram's 24-hour reply window has closed. It may reject a message until this person writes again.": "A janela de 24 horas do Instagram para respostas foi encerrada. Ele pode recusar mensagens até que esta pessoa escreva novamente.",
+  "AI-generated content": "Conteúdo gerado por IA",
+  "Asks each platform to show its own AI label on the published post. Your caption stays the same. OpenReply cannot change this after publishing.": "Pede a cada plataforma que mostre seu próprio rótulo de IA no post publicado. Sua legenda não muda. O OpenReply não pode alterar isso depois da publicação.",
+  "AI label requested": "Rótulo de IA solicitado",
+  "Sent as YouTube's altered or synthetic content disclosure": "Enviado como a declaração de conteúdo alterado ou sintético do YouTube",
+  "Not available here. This post publishes without an AI label.": "Não disponível aqui. Este post é publicado sem rótulo de IA.",
+  "Already covered by the AI-generated content switch above.": "Já incluído na opção “Conteúdo gerado por IA” acima."
 }

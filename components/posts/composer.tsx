@@ -14,6 +14,7 @@ import {
   type TrialGraduationStrategy,
   type YoutubeVisibility,
 } from "@/lib/scheduler/media";
+import { AiLabelSwitch } from "./ai-label";
 import AccountAvatar from "./account-avatar";
 import { scheduledInstants } from "@/lib/posts/time";
 import { CommentAutomation } from "./comment-automation";
@@ -51,6 +52,7 @@ type Existing = {
   id: string;
   revision: number;
   caption: string;
+  aiGenerated: boolean;
   timezone: string;
   scheduledAt?: string;
   media: Asset[];
@@ -93,11 +95,12 @@ export default function PostComposer({
   date?: string;
 }) {
   const router = useRouter();
-  const { label: platformLabel } = useI18n();
+  const { t: translate, label: platformLabel } = useI18n();
   const [targets, setTargets] = useState<Target[]>(
     (existing?.targets as Target[]) ?? [],
   );
   const [caption, setCaption] = useState(existing?.caption ?? "");
+  const [aiGenerated, setAiGenerated] = useState(existing?.aiGenerated ?? false);
   const [media, setMedia] = useState<Asset[]>(existing?.media ?? []);
   const detectedZone = useSyncExternalStore(
     subscribeTimezone,
@@ -188,6 +191,7 @@ export default function PostComposer({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             caption,
+            aiGenerated,
             targets,
             media,
             timezone: zone,
@@ -367,6 +371,15 @@ export default function PostComposer({
           ))}
         </div>
       </section>
+      <section className={section}>
+        <AiLabelSwitch
+          checked={aiGenerated}
+          onChange={setAiGenerated}
+          accounts={accounts.filter((a) =>
+            targets.some((t) => t.socialAccountId === a.id),
+          )}
+        />
+      </section>
       {targets.map((t) => {
         const a = accounts.find((a) => a.id === t.socialAccountId);
         if (!a) return null;
@@ -454,7 +467,8 @@ export default function PostComposer({
                 <label className="block">
                   <input
                     type="checkbox"
-                    checked={t.videoSyntheticMedia === true}
+                    checked={aiGenerated || t.videoSyntheticMedia === true}
+                    disabled={aiGenerated}
                     onChange={(e) =>
                       patch(a.id, { videoSyntheticMedia: e.target.checked })
                     }
@@ -462,9 +476,11 @@ export default function PostComposer({
                   Altered or synthetic content
                 </label>
                 <p className="text-xs text-muted">
-                  Use this when the video shows realistic content that was
-                  altered or generated. YouTube adds a disclosure label; videos
-                  created with PhotoGPT usually need it.
+                  {aiGenerated
+                    ? translate(
+                        "Already covered by the AI-generated content switch above.",
+                      )
+                    : "For realistic content that was altered or generated, on YouTube only. YouTube adds a disclosure label. To label every destination, use the AI-generated content switch above."}
                 </p>
               </>
             )}

@@ -358,6 +358,70 @@ describe.skipIf(!url)("scheduled posts database lifecycle", () => {
     );
     vi.mocked(preparePublication).mockResolvedValue("container");
   });
+  it("saves, edits, duplicates and publishes the AI-generated choice", async () => {
+    const draft = { ...payload(), intent: "draft" };
+    const saved = async (id: string) => (await getPost("ws", id)).aiGenerated;
+    const plain = await savePost(context, draft);
+    expect(await saved(plain.id)).toBe(false);
+
+    const post = await savePost(context, {
+      ...draft,
+      idempotencyKey: randomUUID(),
+      aiGenerated: true,
+    });
+    expect(await saved(post.id)).toBe(true);
+    const copy = await actOnPost(context, post.id, {
+      action: "duplicate",
+      revision: 1,
+      idempotencyKey: randomUUID(),
+    });
+    expect(await saved(copy.id)).toBe(true);
+
+    // A caller that does not know the field must not remove the disclosure.
+    await savePost(context, { ...draft, caption: "Edited", revision: 1 }, post.id);
+    expect(await saved(post.id)).toBe(true);
+    await savePost(context, { ...draft, revision: 2, aiGenerated: false }, post.id);
+    expect(await saved(post.id)).toBe(false);
+    await savePost(
+      context,
+      { ...draft, intent: "publish", revision: 3, aiGenerated: true },
+      post.id,
+    );
+
+    const target = (await getPost("ws", post.id)).targets[0];
+    const job = { targetId: target.id, postId: post.id, revision: 4 };
+    vi.mocked(preparePublication).mockClear();
+    vi.mocked(publishPrepared).mockClear();
+    vi.mocked(preparePublication).mockRejectedValueOnce(
+      new PublicationRejectedError("Media refused"),
+    );
+    await processPostJob("publish", job);
+    expect((await getPost("ws", post.id)).targets[0].status).toBe("FAILED");
+    await actOnPost(context, post.id, {
+      action: "retry-publication",
+      revision: 4,
+      targetId: target.id,
+    });
+    await processPostJob("publish", job);
+    expect((await getPost("ws", post.id)).targets[0].status).toBe("PUBLISHED");
+    expect(
+      vi.mocked(preparePublication).mock.calls.map(([input]) => input.aiGenerated),
+    ).toEqual([true, true]);
+    expect(vi.mocked(publishPrepared).mock.calls[0][0].aiGenerated).toBe(true);
+  });
+  it("accepts posts written by the previous version, which does not know the AI column", async () => {
+    // Exactly the insert older code sends after the migration, and after a rollback.
+    await sql.query(
+      `INSERT INTO "ScheduledPost" (id, "workspaceId", caption, timezone, "scheduledAt", "updatedAt") VALUES ('old-post', 'ws', 'Old', 'UTC', now(), now())`,
+    );
+    await sql.query(
+      `INSERT INTO "ScheduledPostTarget" (id, "postId", "socialAccountId", platform, provider, status) VALUES ('old-target', 'old-post', 'threads', 'THREADS', 'META', 'SCHEDULED')`,
+    );
+    vi.mocked(preparePublication).mockClear();
+    await processPostJob("publish", { targetId: "old-target", postId: "old-post", revision: 1 });
+    expect(vi.mocked(preparePublication).mock.calls[0][0].aiGenerated).toBe(false);
+    expect((await getPost("ws", "old-post")).targets[0].status).toBe("PUBLISHED");
+  });
   it("retains each confirmed withdrawal when another remote schedule cannot be cancelled", async () => {
     const remoteAccounts = ["remote-one", "remote-two"];
     for (const id of remoteAccounts)

@@ -15,9 +15,21 @@ Choose **Save draft**, **Publish now** or **Schedule post**. The composer defaul
 
 OpenReply stores the supplied URL and passes it directly to the publishing provider. The composer detects JPEG, PNG and MP4 from the filename. For other links it checks the host’s Content-Type and prompts for a format only if detection is inconclusive. API callers can omit mimeType for recognized filenames. The file must meet the selected provider’s format and size requirements.
 
+### AI-generated content
+
+Turn on **AI-generated content** in the composer, or send `aiGenerated: true` next to `caption` in the API and the MCP `create_post` and `update_post` tools. It is off by default, belongs to the whole post, and is kept by drafts, edits, duplicates and retries. Leaving it out of an update keeps the saved choice; `false` clears it. OpenReply never adds text to the caption for it.
+
+| Destination | Direct connection | Zernio | Covers |
+| --- | --- | --- | --- |
+| Instagram | `is_ai_generated` | `isAiGenerated` | Images, Reels, carousels (one label for the whole carousel) |
+| Threads | `is_made_with_ai` | `isAiGenerated` | Text, images, videos, carousels |
+| YouTube | No direct connection | `containsSyntheticMedia` | Videos. YouTube decides how the disclosure appears |
+
+Choose it before publishing: OpenReply does not change it afterwards. Instagram has no way to change it through its API; a YouTube video can be changed in YouTube Studio. A platform may also label a post by itself, even with the switch off. `supportsAiLabel` in `lib/scheduler/media.ts` lists what is supported, and the composer and details page name any selected destination that is not. Sources: [Instagram](https://developers.facebook.com/documentation/instagram-platform/content-publishing), [Threads](https://developers.facebook.com/documentation/threads/posts), [YouTube](https://developers.google.com/youtube/v3/docs/videos), [Zernio](https://zernio.com/openapi.yaml).
+
 ### YouTube
 
-A YouTube destination publishes exactly one MP4 video per post. YouTube takes the title and the description separately, so the composer adds a title, a visibility (public, unlisted or private) and a category for each YouTube channel, plus two disclosures: **Made for kids** and **Altered or synthetic content**. OpenReply always sends `madeForKids` (false unless chosen) because YouTube may block views when it is never set, and sends `containsSyntheticMedia` only when chosen. PhotoGPT videos are generated, so mark them as altered or synthetic. An empty title uses the first line of the description. YouTube detects a Short from a vertical video of three minutes or less; there is no flag to set. The video thumbnail URL becomes the custom cover.
+A YouTube destination publishes exactly one MP4 video per post. YouTube takes the title and the description separately, so the composer adds a title, a visibility (public, unlisted or private) and a category for each YouTube channel, plus two disclosures: **Made for kids** and **Altered or synthetic content**. OpenReply always sends `madeForKids` (false unless chosen) because YouTube may block views when it is never set, and sends `containsSyntheticMedia` only when chosen. The **AI-generated content** switch sends the same disclosure; the YouTube checkbox covers realistic altered content on that channel only. An empty title uses the first line of the description. YouTube detects a Short from a vertical video of three minutes or less; there is no flag to set. The video thumbnail URL becomes the custom cover.
 
 YouTube has no DM inbox, so a YouTube destination cannot start a comment campaign and the composer hides that section. Connect a YouTube channel through Zernio in Settings, then select it. A public scheduled video is uploaded early as private and released by YouTube at the scheduled time. Custom thumbnails need a phone-verified channel; the video still publishes without one.
 
@@ -64,6 +76,7 @@ const request = {
   intent: "schedule",
   idempotencyKey: crypto.randomUUID(),
   caption: "Comment GUIDE for the guide.",
+  aiGenerated: false,
   timezone: "Asia/Kolkata",
   scheduledAt: new Date(Date.now() + 3600000).toISOString(),
   media: [],
