@@ -43,19 +43,21 @@ export const GET = withZernioManagement(async ({ workspaceId }) => {
         connection.profileId ? listYoutubeAccounts({ apiKey, profileId: connection.profileId }) : [],
       ]);
       // Only the accounts imported through this connection count as connected
-      // for it. Another connection's accounts are listed under that one.
-      const connected = await prisma.socialAccount.findMany({
+      // for it. Another connection's accounts are listed under that one. An
+      // account that was moved to Meta no longer runs through it.
+      const imported = await prisma.socialAccount.findMany({
         where: { zernioConnectionId: connection.id },
-        select: { zernioAccountId: true },
+        select: { zernioAccountId: true, provider: true },
       });
-      const connectedIds = new Set(connected.map(a => a.zernioAccountId));
+      const connectedIds = new Set(imported.filter(a => a.provider === 'ZERNIO').map(a => a.zernioAccountId));
+      const movedIds = new Set(imported.filter(a => a.provider === 'META').map(a => a.zernioAccountId));
       return {
         id: connection.id,
         label: connection.label,
         profileId: connection.profileId,
         webhookReady: Boolean(connection.webhookId),
         profiles,
-        accounts: accounts.map(a => ({ ...a, connected: connectedIds.has(a.id) })),
+        accounts: accounts.map(a => ({ ...a, connected: connectedIds.has(a.id), movedToMeta: movedIds.has(a.id) })),
         threadsAccounts: threadsAccounts.map(a => ({ ...a, connected: connectedIds.has(a.id) })),
         youtubeAccounts: youtubeAccounts.map(a => ({ ...a, connected: connectedIds.has(a.id) })),
       };
@@ -100,7 +102,7 @@ export const PUT = withZernioManagement(async ({ workspaceId }, request) => {
     if (!(await listProfiles(connection.apiKey)).some(p => p.id === profileId)) throw new ConnectionError('That profile is not accessible with this API key.', 403);
     // Moving a connection to another profile would orphan the accounts it
     // imported, so those have to go first.
-    if (saved.profileId && saved.profileId !== profileId && await tx.socialAccount.count({ where: { zernioConnectionId: saved.id } })) {
+    if (saved.profileId && saved.profileId !== profileId && await tx.socialAccount.count({ where: { zernioConnectionId: saved.id, provider: 'ZERNIO' } })) {
       throw new ConnectionError('Disconnect this connection’s accounts before changing profile.');
     }
     const webhookId = await ensureWebhook({ apiKey: connection.apiKey, workspaceId, connectionId: saved.id, secret: decryptToken(connection.webhookSecret), baseUrl: getBaseUrl(), webhookId: connection.webhookId });
@@ -115,7 +117,7 @@ export const DELETE = withZernioManagement(async ({ workspaceId }, request) => {
     const saved = await tx.zernioConnection.findFirst({ where: { id: connectionId, workspaceId } });
     if (!saved) throw new ConnectionError('Save your Zernio API key first.');
     const connection = { ...saved, apiKey: decryptToken(saved.apiKey) };
-    if (await tx.socialAccount.count({ where: { zernioConnectionId: saved.id } })) throw new ConnectionError('Disconnect this connection’s accounts first.');
+    if (await tx.socialAccount.count({ where: { zernioConnectionId: saved.id, provider: 'ZERNIO' } })) throw new ConnectionError('Disconnect this connection’s accounts first.');
     try {
       const ours = (await listWebhooks(connection.apiKey)).find(w => w._id === connection.webhookId);
       if (ours) await zernioRequest({ apiKey: connection.apiKey, path: `/webhooks/settings?id=${encodeURIComponent(ours._id)}`, method: 'DELETE' });

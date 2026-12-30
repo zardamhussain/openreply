@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db/client";
 import { getBaseUrl } from "@/lib/env";
+import { SwitchError, switchToMeta } from "@/lib/instagram/switch-provider";
 import { connectSharedAccounts } from "@/lib/meta/connect-unified";
 import { verifyOAuthState } from "@/lib/meta/oauth";
 import {
@@ -9,6 +10,7 @@ import {
   missingPermissions,
   unifiedRedirectUri,
 } from "@/lib/meta/unified";
+import type { SwitchReason } from "@/lib/instagram/switch-reasons";
 import { canManageWorkspace } from "@/lib/workspace-access";
 
 /** Where Meta sends the browser after Unified Login. */
@@ -20,19 +22,32 @@ export async function GET(request: NextRequest) {
       `${baseUrl}/settings?${new URLSearchParams({ instagram, ...extra })}`
     );
 
+  const state = verifyOAuthState(params.get("state"));
+  const switching = state?.switch;
+  const notSwitched = (reason: SwitchReason, names: string[] = []) =>
+    NextResponse.redirect(
+      `${baseUrl}/settings?${new URLSearchParams([
+        ["instagram", "switch_failed"],
+        ["reason", reason],
+        ...names.map((name) => ["name", name]),
+      ])}`
+    );
+
   // Meta reports a cancelled login as `access_denied`, and a login it could
   // not show at all (such as a wrong configuration) as an error code.
-  if (params.get("error") === "access_denied") return settings("denied");
+  if (params.get("error") === "access_denied")
+    return switching ? notSwitched("denied") : settings("denied");
   const loginError =
     params.get("error_message") ??
     params.get("error_description") ??
     params.get("error") ??
     params.get("error_code");
   if (loginError)
-    return settings("failed", { reason: loginError.slice(0, 200) });
+    return switching
+      ? notSwitched("login", [loginError.slice(0, 200)])
+      : settings("failed", { reason: loginError.slice(0, 200) });
 
   const code = params.get("code");
-  const state = verifyOAuthState(params.get("state"));
   if (!code || !state) return settings("invalid");
 
   const session = await auth();
@@ -50,6 +65,14 @@ export async function GET(request: NextRequest) {
       code,
       unifiedRedirectUri(baseUrl)
     );
+    if (switching) {
+      const username = await switchToMeta({
+        workspaceId: state.workspaceId,
+        connection,
+        ...switching,
+      });
+      return settings("switched", { to: "meta", username });
+    }
     const missing = missingPermissions(connection.permissions, "required");
     if (missing.length)
       return settings("missing_permissions", { missing: missing.join(",") });
@@ -64,6 +87,8 @@ export async function GET(request: NextRequest) {
       return settings("limited", { missing: limited.join(",") });
     return NextResponse.redirect(`${baseUrl}/dashboard?connected=true`);
   } catch (error) {
+    if (error instanceof SwitchError)
+      return notSwitched(error.reason, error.names);
     const reason = error instanceof Error ? error.message : "Unknown error";
     console.error("[Unified Login] Connection failed:", reason);
     // The only diagnostic a self-hoster gets for a failed connect.
@@ -73,11 +98,14 @@ export async function GET(request: NextRequest) {
           source: "SYSTEM",
           level: "ERROR",
           workspaceId: state.workspaceId,
-          message: "Instagram connection failed",
+          message: switching
+            ? "Instagram account not switched to Meta"
+            : "Instagram connection failed",
           payload: { reason },
         },
       })
       .catch(() => {});
+    if (switching) return notSwitched("unexpected", [reason.slice(0, 200)]);
     return settings("failed", { reason: reason.slice(0, 200) });
   }
 }

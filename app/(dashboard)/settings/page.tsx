@@ -6,6 +6,7 @@ import { Suspense, useEffect, useState } from "react";
 import type { AccountOption } from "@/components/account-select";
 import { ZernioConnection } from "@/components/zernio-connection";
 import { InstagramConnectNotice } from "@/components/instagram-connect-notice";
+import { SwitchProvider } from "@/components/switch-provider";
 import { ThreadsConnectNotice } from "@/components/threads-connect-notice";
 
 interface SettingsData {
@@ -25,6 +26,7 @@ interface SettingsData {
     AccountOption & {
       provider?: "META" | "ZERNIO";
       metaLogin?: "INSTAGRAM" | "UNIFIED" | null;
+      canSwitchTo?: "META" | "ZERNIO" | null;
       tokenExpiresAt: string | null;
       webhookSubscribed: boolean;
     }
@@ -67,6 +69,7 @@ export default function SettingsPage() {
   );
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
+  const [switching, setSwitching] = useState<string | null>(null);
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState<"ADMIN" | "MEMBER">("MEMBER");
   const [memberError, setMemberError] = useState<string | null>(null);
@@ -250,7 +253,7 @@ export default function SettingsPage() {
             {instagramAccounts.map((account) => (
               <div
                 key={account.id}
-                className="flex flex-col gap-3 rounded border border-border bg-surface/70 p-4 sm:flex-row sm:items-center sm:justify-between"
+                className="flex flex-col gap-3 rounded border border-border bg-surface/70 p-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between"
               >
                 <div>
                   <p className="text-sm font-semibold text-foreground">
@@ -264,15 +267,42 @@ export default function SettingsPage() {
                     · {account.webhookSubscribed ? t("Webhook ready") : t("Webhook pending")}
                   </p>
                 </div>
-                <button
-                  onClick={() => disconnectAccount(account)}
-                  disabled={busy === `disconnect:${account.id}`}
-                  className="inline-flex items-center justify-center rounded border border-error/20 px-4 py-2 text-sm font-medium text-error transition-all hover:border-error/40 hover:bg-error/10 disabled:opacity-50"
-                >
-                  {busy === `disconnect:${account.id}`
-                    ? t("Disconnecting...")
-                    : t("Disconnect")}
-                </button>
+                <div className="flex flex-wrap gap-2">
+                  {account.canSwitchTo && canManageMembers && (
+                    <button
+                      type="button"
+                      id={`switch-${account.id}`}
+                      aria-expanded={switching === account.id}
+                      onClick={() =>
+                        setSwitching(switching === account.id ? null : account.id)
+                      }
+                      className="inline-flex items-center justify-center rounded border border-border px-4 py-2 text-sm font-medium text-foreground transition-colors hover:border-border-hover"
+                    >
+                      {account.canSwitchTo === "META"
+                        ? t("Switch to Meta")
+                        : t("Switch back to Zernio")}
+                    </button>
+                  )}
+                  <button
+                    onClick={() => disconnectAccount(account)}
+                    disabled={busy === `disconnect:${account.id}`}
+                    className="inline-flex items-center justify-center rounded border border-error/20 px-4 py-2 text-sm font-medium text-error transition-all hover:border-error/40 hover:bg-error/10 disabled:opacity-50"
+                  >
+                    {busy === `disconnect:${account.id}`
+                      ? t("Disconnecting...")
+                      : t("Disconnect")}
+                  </button>
+                </div>
+                {account.canSwitchTo && switching === account.id && (
+                  <SwitchProvider
+                    account={account}
+                    to={account.canSwitchTo}
+                    onClose={() => {
+                      setSwitching(null);
+                      document.getElementById(`switch-${account.id}`)?.focus();
+                    }}
+                  />
+                )}
               </div>
             ))}
           </div>

@@ -194,11 +194,12 @@ export async function savePost(
             : new Date(input.scheduledAt ?? "");
       if (input.intent === "schedule" && !(scheduledAt!.getTime() > Date.now()))
         throw new PostError("Choose a future publication time.");
+      const accountIds = input.targets.map((t) => t.socialAccountId);
+      // A switch between Zernio and Meta moves the posts it can see. Wait for
+      // one that is running, so this post gets the provider it ends with.
+      await tx.$queryRaw`SELECT id FROM "SocialAccount" WHERE "workspaceId" = ${workspaceId} AND id IN (${Prisma.join(accountIds)}) ORDER BY id FOR SHARE`;
       const accounts = await tx.socialAccount.findMany({
-        where: {
-          workspaceId,
-          id: { in: input.targets.map((t) => t.socialAccountId) },
-        },
+        where: { workspaceId, id: { in: accountIds } },
       });
       if (accounts.length !== input.targets.length)
         throw new PostError(

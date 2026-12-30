@@ -77,11 +77,11 @@ export async function handleZernioWebhook(
   if (!parsed.success) return NextResponse.json({ success: true, ignored: true });
 
   // Zernio subscriptions are account-wide. Drop other profiles before
-  // persisting any payload.
+  // persisting any payload. An account that was moved to Meta keeps its Zernio
+  // IDs, and processInstagramWebhook decides what still counts for it.
   const account = await prisma.socialAccount.findFirst({
     where: {
       workspaceId,
-      provider: 'ZERNIO',
       zernioAccountId: parsed.data.account.id,
       zernioConnectionId: connection.id,
     },

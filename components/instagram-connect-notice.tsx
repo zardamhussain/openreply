@@ -2,6 +2,7 @@
 
 import type { StaticMessageKey } from "@/lib/i18n";
 import { useI18n } from "@/lib/i18n/provider";
+import { explainSwitchReason } from "@/lib/instagram/switch-reasons";
 import { useSearchParams } from "next/navigation";
 import { Notice, type NoticeTone } from "@/components/connect-notice";
 
@@ -123,6 +124,36 @@ export function InstagramConnectNotice() {
             {reason}
           </p>
         )}
+      </Notice>
+    );
+  }
+
+  if (status === "switched") {
+    const values = { username: searchParams.get("username") ?? "" };
+    const toMeta = searchParams.get("to") === "meta";
+    return (
+      <Notice
+        tone="success"
+        title={
+          toMeta
+            ? t("@{username} now runs through Meta", values)
+            : t("@{username} runs through Zernio again", values)
+        }
+      >
+        <p>
+          {t("Campaigns, logs and scheduled posts moved with it. Leave a test comment from another account to see it answer.")}
+        </p>
+      </Notice>
+    );
+  }
+
+  if (status === "switch_failed") {
+    const reason = searchParams.get("reason");
+    const names = searchParams.getAll("name");
+    return (
+      <Notice tone="error" title={t("Not switched. Zernio is still in charge.")}>
+        <p>{t(explainSwitchReason(reason))}</p>
+        {names.length > 0 && <NameList names={names} />}
       </Notice>
     );
   }

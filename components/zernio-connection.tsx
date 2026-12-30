@@ -8,6 +8,8 @@ type ZernioAccount = {
   username: string;
   platformUserId: string;
   connected?: boolean;
+  /** Runs through Meta now. Moved back from its own entry, not imported. */
+  movedToMeta?: boolean;
 };
 type ZernioPlatformKey = "instagram" | "threads" | "youtube";
 
@@ -94,6 +96,8 @@ function ZernioAccountList({
                 <span className="rounded-full bg-success/15 px-2.5 py-0.5 text-xs font-medium text-success">
                   {t("Connected")}
                 </span>
+              ) : a.movedToMeta ? (
+                <span className="text-xs text-muted">{t("Connected through Meta")}</span>
               ) : (
                 <button
                   type="button"

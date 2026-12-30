@@ -96,6 +96,8 @@ export interface WebhookMessageEvent {
   messageId: string;
   messageText: string;
   senderId: string;
+  /** When it was sent, in milliseconds. */
+  sentAt?: number;
 }
 
 export interface WebhookPostbackEvent {
@@ -104,6 +106,8 @@ export interface WebhookPostbackEvent {
   userId: string;
   payload: string;
   mid?: string;
+  /** When it was tapped, in milliseconds. */
+  sentAt?: number;
 }
 
 export interface WebhookReadEvent {
@@ -194,6 +198,7 @@ export function parsePostbackEvents(
         userId,
         payload: postbackPayload,
         mid: messaging.postback?.mid,
+        sentAt: messaging.timestamp,
       });
     }
   }
@@ -241,6 +246,7 @@ export function parseMessageEvents(
         messageId,
         messageText: text,
         senderId,
+        sentAt: messaging.timestamp,
       });
     }
   }

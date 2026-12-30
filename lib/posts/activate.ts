@@ -7,7 +7,10 @@ import { parseCommentEvents } from "@/lib/meta/webhook";
 import { parseThreadsReplyEvents } from "@/lib/threads/webhook";
 import { normalizeZernioThreadsEvent } from "@/lib/zernio/normalize-event";
 
-/** The publishing adapter verifies native post and author before writing PUBLISHED. */
+/**
+ * The publishing adapter verifies native post and author before writing
+ * PUBLISHED. The account may have moved between Zernio and Meta since then.
+ */
 export async function activatePublishedTarget(targetId: string) {
   await prisma.$transaction(async tx => {
     await tx.$queryRaw`SELECT id FROM "ScheduledPostTarget" WHERE id = ${targetId} FOR UPDATE`;
@@ -15,14 +18,14 @@ export async function activatePublishedTarget(targetId: string) {
       where: { id: targetId },
       include: {
         post: { select: { workspaceId: true } },
-        socialAccount: { select: { workspaceId: true, platform: true, provider: true } },
+        socialAccount: { select: { workspaceId: true, platform: true } },
       },
     });
     if (!target || target.campaignStatus !== "ACTIVATING") return;
     if (target.status !== "PUBLISHED" || !target.nativePostId || !target.publishedAt ||
         !target.socialAccountId || !target.socialAccount ||
         target.socialAccount.workspaceId !== target.post.workspaceId ||
-        target.socialAccount.platform !== target.platform || target.socialAccount.provider !== target.provider) {
+        target.socialAccount.platform !== target.platform) {
       throw new Error("Confirmed publication on the selected account is required.");
     }
 

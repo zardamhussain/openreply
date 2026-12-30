@@ -26,6 +26,7 @@ export const POST = withZernioManagement(async ({ workspaceId }, request) => {
     if (!current || current.profileId !== connection.profileId || current.webhookId !== connection.webhookId || decryptToken(current.apiKey) !== connection.apiKey) throw new ConnectionError('Connection settings changed. Refresh and try again.');
     const socialPlatform = SOCIAL_PLATFORM[platform];
     const existing = await tx.socialAccount.findUnique({ where: { platform_platformUserId: { platform: socialPlatform, platformUserId: remote.platformUserId } } });
+    if (existing?.workspaceId === workspaceId && existing.provider === 'META' && existing.zernioAccountId) throw new ConnectionError('This account is already connected through Meta. Use “Switch back to Zernio” on the account under Instagram Connection.', 409);
     if (existing && (existing.workspaceId !== workspaceId || existing.provider !== 'ZERNIO')) throw new ConnectionError('This account is already connected. Existing connections are not migrated automatically.', 409);
     // The account records the connection it came from, so the right API key
     // answers for it later.

@@ -24,6 +24,8 @@ interface OAuthStatePayload {
   ts: number;
   /** Who started the login. Only set by Unified Login. */
   userId?: string;
+  /** Set when the login is to move an account from Zernio to Meta. */
+  switch?: { accountId: string; movePosts: boolean };
 }
 
 function base64UrlEncode(value: string): string {

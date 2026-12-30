@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/db/client';
 import { getDMQueue, MESSAGE_JOB_NAME, POSTBACK_JOB_NAME } from '@/lib/queue/client';
 import { parseCommentEvents, parseMessageEvents, parsePostbackEvents, parseReadEvents } from '@/lib/meta/webhook';
+import { reportedByOther } from '@/lib/queue/provider-overlap';
 import { applyWebhookToInbox } from '@/lib/provider-data/inbox';
 import { Prisma, AccountProvider } from '@/app/generated/prisma/client';
 
@@ -12,13 +13,40 @@ export async function processInstagramWebhook({ payload: incoming, provider, wor
 }) {
   if (incoming.object !== 'instagram' || !Array.isArray(incoming.entry)) return;
   const accounts = await prisma.socialAccount.findMany({
-    where: { platformUserId: { in: incoming.entry.map(e => e.id) }, provider, ...(workspaceId ? { workspaceId } : {}) },
-    select: { id: true, platformUserId: true, workspaceId: true },
+    where: {
+      platformUserId: { in: incoming.entry.map(e => e.id) },
+      // The account's own provider, or the one it was moved away from.
+      OR: [
+        { provider },
+        provider === 'META'
+          ? { provider: 'ZERNIO', metaLogin: { not: null } }
+          : { provider: 'META', zernioAccountId: { not: null } },
+      ],
+      ...(workspaceId ? { workspaceId } : {}),
+    },
+    select: { id: true, platformUserId: true, workspaceId: true, provider: true, zernioAccountId: true },
   });
   const accountMap = new Map(accounts.map(a => [a.platformUserId, a]));
-  const allowed = new Set(accountMap.keys());
-  const payload = { ...incoming, entry: incoming.entry.filter(e => allowed.has(e.id)) };
+  const payload = { ...incoming, entry: incoming.entry.flatMap((entry) => {
+    const account = accountMap.get(entry.id);
+    if (!account) return [];
+    if (account.provider === provider) return [entry];
+    // Moved away from this provider. The DMs it sent are still in people's
+    // inboxes, so a tap on one of their buttons counts. Nothing else does.
+    const messaging = entry.messaging?.filter(event => event.postback);
+    return messaging?.length ? [{ id: entry.id, time: entry.time, messaging }] : [];
+  }) };
   if (!payload.entry.length) return;
+  /** Whether the other provider already reported this message or tap. */
+  const isRepeat = async (
+    event: { instagramAccountId: string; userId: string; sentAt?: number }, content: string,
+  ) => {
+    const account = accountMap.get(event.instagramAccountId);
+    // Only an account that Zernio knows can hear from both.
+    return Boolean(account?.zernioAccountId) && reportedByOther({
+      accountId: account!.id, userId: event.userId, content, source: provider, at: event.sentAt ?? Date.now(),
+    });
+  };
   const webhookEvent = await prisma.webhookEvent.create({
     data: {
       object:
@@ -73,6 +101,7 @@ export async function processInstagramWebhook({ payload: incoming, provider, wor
     );
 
     for (const event of postbackEvents) {
+      if (await isRepeat(event, event.payload)) continue;
       await queue.add(
         POSTBACK_JOB_NAME,
         {
@@ -100,7 +129,7 @@ export async function processInstagramWebhook({ payload: incoming, provider, wor
 
     for (const event of messageEvents) {
       const account = accountMap.get(event.instagramAccountId);
-      if (!account) continue;
+      if (!account || (await isRepeat({ ...event, userId: event.senderId }, event.messageText))) continue;
 
       await queue.add(
         MESSAGE_JOB_NAME,
@@ -192,7 +221,10 @@ export async function processInstagramWebhook({ payload: incoming, provider, wor
       },
     });
 
-    await applyWebhookToInbox(payload.entry, accountMap, provider);
+    // The other provider's conversation IDs mean nothing in this Inbox.
+    await applyWebhookToInbox(
+      payload.entry.filter(e => accountMap.get(e.id)?.provider === provider), accountMap, provider,
+    );
     return;
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown error";

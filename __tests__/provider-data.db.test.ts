@@ -19,7 +19,7 @@ const state = vi.hoisted(() => ({
 vi.mock("@/lib/db/client", () => ({ get prisma() { return state.db; } }));
 vi.mock("@/lib/auth", () => ({ getCurrentWorkspaceId: async () => state.workspaceId }));
 vi.mock("@/lib/queue/client", () => ({
-  getRedisConnection: () => ({ eval: async () => (state.budget ? 1 : 0) }),
+  getRedisConnection: () => ({ eval: async () => (state.budget ? 1 : 0), set: async () => "OK" }),
   getDMQueue: () => ({ add: vi.fn() }),
   MESSAGE_JOB_NAME: "message",
   POSTBACK_JOB_NAME: "postback",

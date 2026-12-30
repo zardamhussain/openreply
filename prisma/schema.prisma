@@ -216,7 +216,8 @@ model SocialAccount {
   tokenExpiresAt    DateTime?
   publishingGranted  Boolean?
   /// Which Meta login the token came from. Null on a row from before Unified
-  /// Login, which is the original Instagram login, and on Zernio accounts.
+  /// Login, which is the original Instagram login, and on accounts that have
+  /// always used Zernio. Kept on an account that was moved back to Zernio.
   metaLogin         MetaLogin?
   /// Unified Login only: the business portfolio the token belongs to. Needed
   /// to renew a token that expires.

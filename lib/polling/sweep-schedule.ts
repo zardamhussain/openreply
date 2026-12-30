@@ -57,6 +57,11 @@ export async function forgetPosts(accountId: string, mediaIds: string[]) {
     await getRedisConnection().hdel(scheduleKey(accountId), ...mediaIds);
 }
 
+/** Checks every post of the account again at the next sweep. */
+export async function forgetSchedule(accountId: string) {
+  await getRedisConnection().del(scheduleKey(accountId));
+}
+
 /**
  * The posts to check now, most urgent first.
  *

@@ -19,8 +19,22 @@ export async function listWorkspaceAccounts(workspaceId: string) {
       metaLogin: true,
       tokenExpiresAt: true,
       webhookSubscribed: true,
+      zernioAccountId: true,
     },
-  });
+  }).then((rows) =>
+    rows.map(({ zernioAccountId, ...account }) => ({
+      ...account,
+      /** Where the account can be moved without losing its history. */
+      canSwitchTo:
+        account.platform !== "INSTAGRAM"
+          ? null
+          : account.provider === "ZERNIO"
+            ? ("META" as const)
+            : zernioAccountId
+              ? ("ZERNIO" as const)
+              : null,
+    }))
+  );
 
   return {
     socialAccount: accounts[0] ?? null,

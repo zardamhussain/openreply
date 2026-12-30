@@ -73,8 +73,13 @@ export async function GET(request: NextRequest) {
       const encryptedToken = encryptToken(refreshed.accessToken);
       const newExpiry = new Date(Date.now() + refreshed.expiresIn * 1000);
 
-      await prisma.socialAccount.update({
-        where: { id: account.id },
+      // Not when the account was connected again or moved to Zernio meanwhile.
+      await prisma.socialAccount.updateMany({
+        where: {
+          id: account.id,
+          provider: "META",
+          accessToken: account.accessToken,
+        },
         data: {
           accessToken: encryptedToken,
           tokenExpiresAt: newExpiry,

@@ -1,8 +1,21 @@
-/** The few Redis commands the comment sweep uses, in memory. */
+/** The few Redis commands the comment sweep and webhooks use, in memory. */
 export function fakeRedis() {
   const hashes = new Map<string, Record<string, string>>();
   const counters = new Map<string, number>();
+  const values = new Map<string, string>();
   return {
+    get: async (key: string) => values.get(key) ?? null,
+    /** `SET key value EX seconds [NX]`; nothing expires here. */
+    set: async (key: string, value: string, ...options: unknown[]) => {
+      if (options.includes("NX") && values.has(key)) return null;
+      values.set(key, value);
+      return "OK";
+    },
+    del: async (key: string) => {
+      values.delete(key);
+      hashes.delete(key);
+      return 1;
+    },
     hgetall: async (key: string) => ({ ...hashes.get(key) }),
     hset: async (key: string, field: string, value: string) => {
       hashes.set(key, { ...hashes.get(key), [field]: value });
@@ -27,6 +40,7 @@ export function fakeRedis() {
     clear: () => {
       hashes.clear();
       counters.clear();
+      values.clear();
     },
   };
 }
