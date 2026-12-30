@@ -569,5 +569,14 @@
   "AI label requested": "Rótulo de IA solicitado",
   "Sent as YouTube's altered or synthetic content disclosure": "Enviado como a declaração de conteúdo alterado ou sintético do YouTube",
   "Not available here. This post publishes without an AI label.": "Não disponível aqui. Este post é publicado sem rótulo de IA.",
-  "Already covered by the AI-generated content switch above.": "Já incluído na opção “Conteúdo gerado por IA” acima."
+  "Already covered by the AI-generated content switch above.": "Já incluído na opção “Conteúdo gerado por IA” acima.",
+  "Access does not expire": "O acesso não expira",
+  "Permissions missing": "Faltam permissões",
+  "Meta did not grant everything OpenReply needs, so nothing was connected. Start again and leave every permission on. If Meta does not offer them, add these to the login configuration of your Meta app:": "A Meta não concedeu tudo de que o OpenReply precisa, então nada foi conectado. Comece de novo e deixe todas as permissões ativadas. Se a Meta não as oferecer, adicione estas à configuração de login do seu app da Meta:",
+  "Instagram connected, with limits": "Instagram conectado, com limites",
+  "These permissions were not granted, so publishing or statistics that need them will not work. Add them to the login configuration of your Meta app, then connect again:": "Estas permissões não foram concedidas, então a publicação ou as estatísticas que dependem delas não vão funcionar. Adicione-as à configuração de login do seu app da Meta e conecte de novo:",
+  "Instagram connected, but messages are blocked": "Instagram conectado, mas as mensagens estão bloqueadas",
+  "Turn on “Allow access to messages” for this account in the settings of the Instagram app. Until then Instagram refuses every DM:": "Ative “Permitir acesso às mensagens” para esta conta nas configurações do app do Instagram. Até lá, o Instagram recusa todas as DMs:",
+  "No Instagram account was shared": "Nenhuma conta do Instagram foi compartilhada",
+  "Start again and choose the business portfolio that owns the Instagram account, then the account itself. It has to be a Business or Creator account.": "Comece de novo e escolha o portfólio empresarial dono da conta do Instagram e, depois, a própria conta. Ela precisa ser uma conta Comercial ou de Criador."
 }

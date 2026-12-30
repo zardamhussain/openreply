@@ -40,6 +40,7 @@ export async function GET(request: NextRequest) {
       username: true,
       platformUserId: true,
       accessToken: true,
+      metaLogin: true,
       provider: true,
       zernioAccountId: true,
       zernioConnectionId: true,

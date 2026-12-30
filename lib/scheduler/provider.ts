@@ -2,7 +2,11 @@ import { setTimeout as pause } from "node:timers/promises";
 import { getMetaGraphApiVersion } from "@/lib/env";
 import type { ProviderAccount } from "@/lib/instagram/context";
 import { retryAfterMs } from "@/lib/posts/retry-after";
-import { RateLimitError, TokenExpiredError } from "@/lib/meta/client";
+import {
+  RateLimitError,
+  TokenExpiredError,
+  unifiedGraphBase,
+} from "@/lib/meta/client";
 import { decryptToken } from "@/lib/meta/oauth";
 import { createZernioContext } from "@/lib/zernio/context";
 import { zernioRequest, ZernioApiError } from "@/lib/zernio/client";
@@ -70,7 +74,9 @@ async function graph<T>(
   const base =
     input.platform === "THREADS"
       ? "https://graph.threads.com/v1.0/"
-      : "https://graph.instagram.com/" + getMetaGraphApiVersion() + "/";
+      : input.account.metaLogin === "UNIFIED"
+        ? unifiedGraphBase() + "/"
+        : "https://graph.instagram.com/" + getMetaGraphApiVersion() + "/";
   const url = new URL(base + path);
   const form = new URLSearchParams(params);
   if (method === "GET") url.search = form.toString();
@@ -91,7 +97,7 @@ async function graph<T>(
       response.status === 429 ||
       response.status >= 500 ||
       payload?.error?.is_transient ||
-      [1, 2, 4, 17, 32, 613].includes(code)
+      [1, 2, 4, 17, 32, 613, 80002].includes(code)
     ) {
       const retry = retryAfterMs(response.headers.get("retry-after"));
       const RetryError =

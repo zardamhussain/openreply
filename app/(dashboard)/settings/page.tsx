@@ -24,6 +24,7 @@ interface SettingsData {
   socialAccounts: Array<
     AccountOption & {
       provider?: "META" | "ZERNIO";
+      metaLogin?: "INSTAGRAM" | "UNIFIED" | null;
       tokenExpiresAt: string | null;
       webhookSubscribed: boolean;
     }
@@ -256,7 +257,7 @@ export default function SettingsPage() {
                     @{account.username}
                   </p>
                   <p className="mt-1 text-xs text-muted">
-                    {account.provider === "ZERNIO" ? t("Connected via Zernio") : <>{t("Token expires")}{" "}
+                    {account.provider === "ZERNIO" ? t("Connected via Zernio") : account.metaLogin === "UNIFIED" && !account.tokenExpiresAt ? t("Access does not expire") : <>{t("Token expires")}{" "}
                     {account.tokenExpiresAt
                       ? new Date(account.tokenExpiresAt).toLocaleDateString(locale)
                       : t("not available")}</>}{" "}
@@ -279,7 +280,7 @@ export default function SettingsPage() {
 
         <div className="mt-6 pt-4 border-t border-border flex gap-3">
           <a
-            href="/api/instagram/connect"
+            href="/api/instagram/connect?publishing=1"
             className="px-4 py-2 rounded text-sm font-medium transition-colors bg-accent text-accent-foreground hover:bg-accent-hover"
           >
             {t("Connect using your own Meta app")}

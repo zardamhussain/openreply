@@ -1,8 +1,9 @@
 import { decryptToken } from "@/lib/meta/oauth";
+import type { MetaCredential } from "@/lib/meta/client";
 import { createZernioContext } from "@/lib/zernio/context";
 
 export type InstagramContext =
-  | { provider: "META"; accessToken: string }
+  | { provider: "META"; accessToken: MetaCredential }
   | {
       provider: "ZERNIO";
       apiKey: string;
@@ -19,7 +20,19 @@ export type ProviderAccount = {
   zernioConnectionId: string | null;
   platformUserId: string;
   accessToken: string;
+  /** Which Meta login the token came from. Null is the original one. */
+  metaLogin: "INSTAGRAM" | "UNIFIED" | null;
 };
+
+/** The stored Meta token, together with where it has to be used. */
+export function metaCredential(
+  account: Pick<ProviderAccount, "accessToken" | "metaLogin" | "platformUserId">
+): MetaCredential {
+  const accessToken = decryptToken(account.accessToken);
+  return account.metaLogin === "UNIFIED"
+    ? { login: "UNIFIED", accessToken, instagramId: account.platformUserId }
+    : accessToken;
+}
 
 export function hasInstagramCredentials(
   account: Pick<ProviderAccount, "provider" | "accessToken" | "zernioAccountId">
@@ -35,7 +48,7 @@ export async function createInstagramContext(
   conversationId?: string,
 ): Promise<InstagramContext> {
   if (account.provider !== "ZERNIO")
-    return { provider: "META", accessToken: decryptToken(account.accessToken) };
+    return { provider: "META", accessToken: metaCredential(account) };
   const { apiKey, accountId } = await createZernioContext({
     workspaceId: account.workspaceId,
     zernioAccountId: account.zernioAccountId,

@@ -108,7 +108,7 @@ export default function TopBar({
                 {t("Connect Threads")}
               </a>
               <a
-                href="/api/instagram/connect"
+                href="/api/instagram/connect?publishing=1"
                 className="whitespace-nowrap text-sm font-medium px-3 py-1.5 rounded border border-border text-foreground hover:border-accent/40"
               >
                 {t("Connect Instagram")}

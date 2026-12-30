@@ -569,5 +569,14 @@
   "AI label requested": "Метка ИИ запрошена",
   "Sent as YouTube's altered or synthetic content disclosure": "Отправляется как отметка YouTube об изменённом или синтетическом контенте",
   "Not available here. This post publishes without an AI label.": "Здесь недоступно. Этот пост будет опубликован без метки ИИ.",
-  "Already covered by the AI-generated content switch above.": "Уже учтено переключателем «Контент, созданный ИИ» выше."
+  "Already covered by the AI-generated content switch above.": "Уже учтено переключателем «Контент, созданный ИИ» выше.",
+  "Access does not expire": "Доступ бессрочный",
+  "Permissions missing": "Не хватает разрешений",
+  "Meta did not grant everything OpenReply needs, so nothing was connected. Start again and leave every permission on. If Meta does not offer them, add these to the login configuration of your Meta app:": "Meta выдала не все нужные OpenReply разрешения, поэтому ничего не подключено. Начните заново и оставьте все разрешения включёнными. Если Meta их не предлагает, добавьте их в конфигурацию входа своего приложения Meta:",
+  "Instagram connected, with limits": "Instagram подключён с ограничениями",
+  "These permissions were not granted, so publishing or statistics that need them will not work. Add them to the login configuration of your Meta app, then connect again:": "Эти разрешения не выданы, поэтому публикация или статистика, которым они нужны, работать не будут. Добавьте их в конфигурацию входа своего приложения Meta и подключитесь снова:",
+  "Instagram connected, but messages are blocked": "Instagram подключён, но сообщения заблокированы",
+  "Turn on “Allow access to messages” for this account in the settings of the Instagram app. Until then Instagram refuses every DM:": "Включите «Разрешить доступ к сообщениям» для этого аккаунта в настройках приложения Instagram. До этого Instagram отклоняет все сообщения в директ:",
+  "No Instagram account was shared": "Доступ к аккаунту Instagram не предоставлен",
+  "Start again and choose the business portfolio that owns the Instagram account, then the account itself. It has to be a Business or Creator account.": "Начните заново: выберите бизнес-портфолио, которому принадлежит аккаунт Instagram, а затем сам аккаунт. Это должен быть бизнес-аккаунт или аккаунт автора."
 }

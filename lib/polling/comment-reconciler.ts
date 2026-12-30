@@ -143,6 +143,7 @@ function findCampaigns(campaignId?: string) {
           platformUserId: true,
           username: true,
           accessToken: true,
+          metaLogin: true,
           provider: true,
           workspaceId: true,
           zernioAccountId: true,

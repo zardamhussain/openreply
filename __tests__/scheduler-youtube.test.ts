@@ -41,6 +41,7 @@ function youtubeInput(overrides: Partial<PublicationInput> = {}): PublicationInp
       workspaceId: "ws",
       zernioAccountId: "acct",
       zernioConnectionId: "zc",
+      metaLogin: null,
       platformUserId: "channel",
     },
     platform: "YOUTUBE",

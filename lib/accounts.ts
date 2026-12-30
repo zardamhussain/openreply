@@ -16,6 +16,7 @@ export async function listWorkspaceAccounts(workspaceId: string) {
       platform: true,
       name: true,
       provider: true,
+      metaLogin: true,
       tokenExpiresAt: true,
       webhookSubscribed: true,
     },

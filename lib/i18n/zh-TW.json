@@ -569,5 +569,14 @@
   "AI label requested": "已要求顯示 AI 標籤",
   "Sent as YouTube's altered or synthetic content disclosure": "以 YouTube 的「經過修改或合成的內容」聲明送出",
   "Not available here. This post publishes without an AI label.": "此處無法使用。這則貼文發佈時不會附上 AI 標籤。",
-  "Already covered by the AI-generated content switch above.": "上方的「AI 生成內容」開關已涵蓋此項。"
+  "Already covered by the AI-generated content switch above.": "上方的「AI 生成內容」開關已涵蓋此項。",
+  "Access does not expire": "存取權不會到期",
+  "Permissions missing": "缺少權限",
+  "Meta did not grant everything OpenReply needs, so nothing was connected. Start again and leave every permission on. If Meta does not offer them, add these to the login configuration of your Meta app:": "Meta 未授予 OpenReply 所需的全部權限，因此未連接任何帳號。請重新開始並保持所有權限開啟。如果 Meta 沒有列出這些權限，請將它們加入您 Meta 應用程式的登入設定：",
+  "Instagram connected, with limits": "Instagram 已連接，但功能受限",
+  "These permissions were not granted, so publishing or statistics that need them will not work. Add them to the login configuration of your Meta app, then connect again:": "這些權限未獲授予，因此需要它們的發布或統計功能將無法使用。請將它們加入您 Meta 應用程式的登入設定，然後重新連接：",
+  "Instagram connected, but messages are blocked": "Instagram 已連接，但訊息遭到封鎖",
+  "Turn on “Allow access to messages” for this account in the settings of the Instagram app. Until then Instagram refuses every DM:": "請在 Instagram 應用程式的設定中，為此帳號開啟「允許存取訊息」。在此之前，Instagram 會拒絕所有私訊：",
+  "No Instagram account was shared": "未分享任何 Instagram 帳號",
+  "Start again and choose the business portfolio that owns the Instagram account, then the account itself. It has to be a Business or Creator account.": "請重新開始，選擇擁有該 Instagram 帳號的商家資產管理組合，再選擇帳號本身。帳號必須是商業帳號或創作者帳號。"
 }

@@ -27,6 +27,7 @@ const input: PublicationInput = {
     workspaceId: "ws",
     zernioAccountId: null,
     zernioConnectionId: null,
+    metaLogin: null,
     platformUserId: "123",
   },
   platform: "THREADS",

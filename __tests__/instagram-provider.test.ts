@@ -44,6 +44,7 @@ describe("Instagram provider boundary", () => {
         workspaceId: "workspace",
         zernioAccountId: "selected",
         zernioConnectionId: "zc_1",
+        metaLogin: null,
         platformUserId: "ig",
         accessToken: "",
       })

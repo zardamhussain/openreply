@@ -194,7 +194,7 @@ function Results({ data }: { data: OverviewResponse }) {
             {t("Views, reach, saved and shares need the insights permission.")}
           </p>
           <a
-            href="/api/instagram/connect"
+            href="/api/instagram/connect?publishing=1"
             className="mt-2 inline-block text-accent hover:underline"
           >
             {t("Reconnect Instagram")}

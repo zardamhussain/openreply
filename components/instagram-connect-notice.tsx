@@ -32,7 +32,53 @@ const MESSAGES: Record<string, { tone: Tone; title: StaticMessageKey; detail: St
     detail:
       "That Instagram account is connected to another workspace. Disconnect it there first, or connect a different account.",
   },
+  no_accounts: {
+    tone: "warning",
+    title: "No Instagram account was shared",
+    detail:
+      "Start again and choose the business portfolio that owns the Instagram account, then the account itself. It has to be a Business or Creator account.",
+  },
 };
+
+/** Results that name permissions or accounts under the explanation. */
+const LISTS: Record<
+  string,
+  { tone: Tone; title: StaticMessageKey; detail: StaticMessageKey; from: string }
+> = {
+  missing_permissions: {
+    tone: "error",
+    title: "Permissions missing",
+    detail:
+      "Meta did not grant everything OpenReply needs, so nothing was connected. Start again and leave every permission on. If Meta does not offer them, add these to the login configuration of your Meta app:",
+    from: "missing",
+  },
+  limited: {
+    tone: "warning",
+    title: "Instagram connected, with limits",
+    detail:
+      "These permissions were not granted, so publishing or statistics that need them will not work. Add them to the login configuration of your Meta app, then connect again:",
+    from: "missing",
+  },
+  messages_off: {
+    tone: "warning",
+    title: "Instagram connected, but messages are blocked",
+    detail:
+      "Turn on “Allow access to messages” for this account in the settings of the Instagram app. Until then Instagram refuses every DM:",
+    from: "username",
+  },
+};
+
+function NameList({ names }: { names: string[] }) {
+  return (
+    <ul className="mt-2 space-y-1">
+      {names.map((name) => (
+        <li key={name} className="font-mono text-xs break-words">
+          {name}
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 export function InstagramConnectNotice() {
   const { t } = useI18n();
@@ -55,15 +101,7 @@ export function InstagramConnectNotice() {
             : t("the required environment variables")}{" "}
           {t("and restart the server:")}
         </p>
-        {missing.length > 0 && (
-          <ul className="mt-2 space-y-1">
-            {missing.map((name) => (
-              <li key={name} className="font-mono text-xs">
-                {name}
-              </li>
-            ))}
-          </ul>
-        )}
+        {missing.length > 0 && <NameList names={missing} />}
         <p className="mt-2">
           {t("See")} <span className="font-mono text-xs">docs/setup.md</span> {t("for how to obtain each value. Note that")}{" "}
           <span className="font-mono text-xs">ENCRYPTION_KEY</span> {t("must be a 64-character hex string.")}
@@ -85,6 +123,19 @@ export function InstagramConnectNotice() {
             {reason}
           </p>
         )}
+      </Notice>
+    );
+  }
+
+  const list = LISTS[status];
+  if (list) {
+    const names = (searchParams.get(list.from) ?? "").split(",").filter(Boolean);
+    return (
+      <Notice tone={list.tone} title={t(list.title)}>
+        <p>{t(list.detail)}</p>
+        <NameList
+          names={list.from === "username" ? names.map((n) => `@${n}`) : names}
+        />
       </Notice>
     );
   }

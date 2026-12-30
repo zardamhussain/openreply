@@ -78,7 +78,7 @@ export interface WebhookEntry {
     sender?: { id?: string };
     recipient?: { id?: string };
     postback?: { mid?: string; title?: string; payload?: string };
-    read?: { watermark?: number; seq?: number };
+    read?: { mid?: string; watermark?: number; seq?: number };
     message?: {
       mid?: string;
       text?: string;

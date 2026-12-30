@@ -54,6 +54,54 @@ export function getMetaGraphApiVersion(): string {
 }
 
 /**
+ * Unified Login calls graph.facebook.com, which is versioned apart from the
+ * original Instagram login, so raising one never moves the other.
+ */
+export function getUnifiedGraphApiVersion(): string {
+  return process.env.META_UNIFIED_GRAPH_API_VERSION || "v27.0";
+}
+
+// The Meta app's own ID and secret (App settings > Basic), not the "Instagram
+// app ID" and secret the original login uses, plus the login configuration.
+const UNIFIED_LOGIN_ENV = [
+  "META_APP_ID",
+  "META_LOGIN_CONFIG_ID",
+  "FACEBOOK_APP_SECRET",
+] as const;
+
+/** Meta apps made since late 2026 can only use Unified Login. */
+export function isUnifiedLoginConfigured(): boolean {
+  return UNIFIED_LOGIN_ENV.every((name) => Boolean(process.env[name]));
+}
+
+export type InstagramLogin = "UNIFIED" | "INSTAGRAM";
+
+/**
+ * Which login the connect button starts. Unified Login when it is set up, the
+ * original one for a server that only has its settings, and Unified Login for
+ * a server with neither, because a new Meta app cannot use the other.
+ */
+export function preferredInstagramLogin(): InstagramLogin {
+  if (process.env.META_APP_ID || process.env.META_LOGIN_CONFIG_ID)
+    return "UNIFIED";
+  return process.env.INSTAGRAM_APP_ID && process.env.INSTAGRAM_APP_SECRET
+    ? "INSTAGRAM"
+    : "UNIFIED";
+}
+
+export function getMissingUnifiedLoginEnv(): string[] {
+  const missing: string[] = UNIFIED_LOGIN_ENV.filter(
+    (name) => !process.env[name]
+  );
+  return [
+    ...missing,
+    ...getMissingInstagramOAuthEnv().filter(
+      (name) => name === "ENCRYPTION_KEY" || name === "NEXTAUTH_SECRET"
+    ),
+  ];
+}
+
+/**
  * True when the current request is hitting the public demo host. Sign-in is
  * blocked there so the demo can't be mistaken for a real account — anyone who
  * wants an account instead clones the repo and runs their own instance.

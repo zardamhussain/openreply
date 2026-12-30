@@ -90,6 +90,8 @@ export async function GET(request: NextRequest) {
       tokenExpiresAt,
       publishingGranted,
       webhookSubscribed,
+      metaLogin: "INSTAGRAM" as const,
+      metaBusinessId: null,
     };
     const existing = await prisma.socialAccount.findUnique({ where: { platform_platformUserId: { platform: 'INSTAGRAM', platformUserId: instagramId } } });
     if (existing) {

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db/client";
 import { decryptToken, encryptToken } from "@/lib/meta/oauth";
 import { refreshLongLivedToken } from "@/lib/meta/client";
+import { refreshUnifiedToken } from "@/lib/meta/unified";
 import { refreshThreadsAccessToken } from "@/lib/threads/client";
 
 const DAYS_BEFORE_EXPIRY = 10;
@@ -47,6 +48,8 @@ export async function GET(request: NextRequest) {
       username: true,
       accessToken: true,
       platform: true,
+      metaLogin: true,
+      metaBusinessId: true,
     },
   });
 
@@ -64,7 +67,9 @@ export async function GET(request: NextRequest) {
       const refreshed =
         account.platform === "THREADS"
           ? await refreshThreadsAccessToken(currentToken)
-          : await refreshLongLivedToken(currentToken);
+          : account.metaLogin === "UNIFIED"
+            ? await refreshUnifiedToken(currentToken, account.metaBusinessId)
+            : await refreshLongLivedToken(currentToken);
       const encryptedToken = encryptToken(refreshed.accessToken);
       const newExpiry = new Date(Date.now() + refreshed.expiresIn * 1000);
 

@@ -1,11 +1,40 @@
-import { getMetaGraphApiVersion, requireEnv } from "@/lib/env";
+import {
+  getMetaGraphApiVersion,
+  getUnifiedGraphApiVersion,
+  requireEnv,
+} from "@/lib/env";
+
+/**
+ * What a call to Meta is made with. The original Instagram login is a bare
+ * token used on graph.instagram.com, where `/me` is the Instagram account.
+ * Unified Login is a business token used on graph.facebook.com, where `/me` is
+ * not the Instagram account, so its id travels with the token.
+ */
+export type MetaCredential =
+  | string
+  | { login: "UNIFIED"; accessToken: string; instagramId: string };
 
 function instagramGraphBase() {
   return `https://graph.instagram.com/${getMetaGraphApiVersion()}`;
 }
 
-function facebookGraphBase() {
-  return `https://graph.facebook.com/${getMetaGraphApiVersion()}`;
+export function unifiedGraphBase() {
+  return `https://graph.facebook.com/${getUnifiedGraphApiVersion()}`;
+}
+
+function graphBase(credential: MetaCredential) {
+  return typeof credential === "string"
+    ? instagramGraphBase()
+    : unifiedGraphBase();
+}
+
+function tokenOf(credential: MetaCredential) {
+  return typeof credential === "string" ? credential : credential.accessToken;
+}
+
+/** The path that means "the connected Instagram account". */
+function selfPath(credential: MetaCredential) {
+  return typeof credential === "string" ? "me" : credential.instagramId;
 }
 
 export class MetaApiError extends Error {
@@ -125,7 +154,7 @@ interface TokenResponse {
   expires_in?: number;
 }
 
-async function handleResponse<T>(response: Response): Promise<T> {
+export async function handleResponse<T>(response: Response): Promise<T> {
   const data = await response.json();
 
   if (!response.ok || (data as GraphApiError).error) {
@@ -148,6 +177,11 @@ async function handleResponse<T>(response: Response): Promise<T> {
       case 368:
       case 4:
       case 17:
+      // graph.facebook.com's own limits: app, custom, Instagram, messaging.
+      case 32:
+      case 613:
+      case 80002:
+      case 80006:
         throw new RateLimitError(message, traceId, subcode, code);
       case 10:
       case 100:
@@ -162,18 +196,18 @@ async function handleResponse<T>(response: Response): Promise<T> {
 }
 
 export async function sendPrivateReply(
-  accessToken: string,
+  accessToken: MetaCredential,
   instagramAccountId: string,
   commentId: string,
   message: string
 ): Promise<{ recipient_id: string; message_id: string }> {
   const response = await fetch(
-    `${instagramGraphBase()}/${instagramAccountId}/messages`,
+    `${graphBase(accessToken)}/${instagramAccountId}/messages`,
     {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${accessToken}`,
+        Authorization: `Bearer ${tokenOf(accessToken)}`,
       },
       body: JSON.stringify({
         recipient: { comment_id: commentId },
@@ -192,7 +226,7 @@ export async function sendPrivateReply(
  * the follow-up ("reveal") message.
  */
 export async function sendPrivateReplyWithButton(
-  accessToken: string,
+  accessToken: MetaCredential,
   instagramAccountId: string,
   commentId: string,
   text: string,
@@ -200,12 +234,12 @@ export async function sendPrivateReplyWithButton(
   payload: string
 ): Promise<{ recipient_id: string; message_id: string }> {
   const response = await fetch(
-    `${instagramGraphBase()}/${instagramAccountId}/messages`,
+    `${graphBase(accessToken)}/${instagramAccountId}/messages`,
     {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${accessToken}`,
+        Authorization: `Bearer ${tokenOf(accessToken)}`,
       },
       body: JSON.stringify({
         recipient: { comment_id: commentId },
@@ -235,7 +269,7 @@ export async function sendPrivateReplyWithButton(
  * the button fires another `messaging_postbacks` webhook carrying `payload`.
  */
 export async function sendDirectMessageWithButton(
-  accessToken: string,
+  accessToken: MetaCredential,
   instagramAccountId: string,
   userId: string,
   text: string,
@@ -243,12 +277,12 @@ export async function sendDirectMessageWithButton(
   payload: string
 ): Promise<{ recipient_id: string; message_id: string }> {
   const response = await fetch(
-    `${instagramGraphBase()}/${instagramAccountId}/messages`,
+    `${graphBase(accessToken)}/${instagramAccountId}/messages`,
     {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${accessToken}`,
+        Authorization: `Bearer ${tokenOf(accessToken)}`,
       },
       body: JSON.stringify({
         recipient: { id: userId },
@@ -279,16 +313,16 @@ export async function sendDirectMessageWithButton(
  * how to treat the unverifiable case.
  */
 export async function getUserFollowStatus(
-  accessToken: string,
+  accessToken: MetaCredential,
   recipientId: string
 ): Promise<boolean | null> {
-  const url = new URL(`${instagramGraphBase()}/${recipientId}`);
+  const url = new URL(`${graphBase(accessToken)}/${recipientId}`);
   url.searchParams.set("fields", "is_user_follow_business");
 
   try {
     const response = await fetch(url.toString(), {
       method: "GET",
-      headers: { Authorization: `Bearer ${accessToken}` },
+      headers: { Authorization: `Bearer ${tokenOf(accessToken)}` },
     });
     if (!response.ok) return null;
     const data = await response.json();
@@ -310,16 +344,16 @@ export async function getUserFollowStatus(
  * handle cannot be read, so the caller falls back as before.
  */
 export async function getUserUsername(
-  accessToken: string,
+  accessToken: MetaCredential,
   recipientId: string
 ): Promise<string | null> {
-  const url = new URL(`${instagramGraphBase()}/${recipientId}`);
+  const url = new URL(`${graphBase(accessToken)}/${recipientId}`);
   url.searchParams.set("fields", "username");
 
   try {
     const response = await fetch(url.toString(), {
       method: "GET",
-      headers: { Authorization: `Bearer ${accessToken}` },
+      headers: { Authorization: `Bearer ${tokenOf(accessToken)}` },
     });
     if (!response.ok) return null;
     const data = await response.json();
@@ -352,19 +386,19 @@ function toWebUrlButtons(buttons: LinkButton[]) {
  * no opening DM, where the reveal is delivered straight to the comment).
  */
 export async function sendPrivateReplyWithLinkButton(
-  accessToken: string,
+  accessToken: MetaCredential,
   instagramAccountId: string,
   commentId: string,
   text: string,
   buttons: LinkButton[]
 ): Promise<{ recipient_id: string; message_id: string }> {
   const response = await fetch(
-    `${instagramGraphBase()}/${instagramAccountId}/messages`,
+    `${graphBase(accessToken)}/${instagramAccountId}/messages`,
     {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${accessToken}`,
+        Authorization: `Bearer ${tokenOf(accessToken)}`,
       },
       body: JSON.stringify({
         recipient: { comment_id: commentId },
@@ -390,18 +424,18 @@ export async function sendPrivateReplyWithLinkButton(
  * Used to deliver the reveal message after a button postback.
  */
 export async function sendDirectMessage(
-  accessToken: string,
+  accessToken: MetaCredential,
   instagramAccountId: string,
   userId: string,
   message: string
 ): Promise<{ recipient_id: string; message_id: string }> {
   const response = await fetch(
-    `${instagramGraphBase()}/${instagramAccountId}/messages`,
+    `${graphBase(accessToken)}/${instagramAccountId}/messages`,
     {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${accessToken}`,
+        Authorization: `Bearer ${tokenOf(accessToken)}`,
       },
       body: JSON.stringify({
         recipient: { id: userId },
@@ -418,19 +452,19 @@ export async function sendDirectMessage(
  * the reveal message plus tappable link buttons (cleaner than inline URLs).
  */
 export async function sendDirectMessageWithLinkButton(
-  accessToken: string,
+  accessToken: MetaCredential,
   instagramAccountId: string,
   userId: string,
   text: string,
   buttons: LinkButton[]
 ): Promise<{ recipient_id: string; message_id: string }> {
   const response = await fetch(
-    `${instagramGraphBase()}/${instagramAccountId}/messages`,
+    `${graphBase(accessToken)}/${instagramAccountId}/messages`,
     {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${accessToken}`,
+        Authorization: `Bearer ${tokenOf(accessToken)}`,
       },
       body: JSON.stringify({
         recipient: { id: userId },
@@ -452,17 +486,17 @@ export async function sendDirectMessageWithLinkButton(
 }
 
 export async function sendCommentReply(
-  accessToken: string,
+  accessToken: MetaCredential,
   commentId: string,
   message: string
 ): Promise<{ id: string }> {
   const response = await fetch(
-    `${instagramGraphBase()}/${commentId}/replies`,
+    `${graphBase(accessToken)}/${commentId}/replies`,
     {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${accessToken}`,
+        Authorization: `Bearer ${tokenOf(accessToken)}`,
       },
       body: JSON.stringify({ message }),
     }
@@ -472,12 +506,12 @@ export async function sendCommentReply(
 }
 
 export async function getMediaComments(
-  accessToken: string,
+  accessToken: MetaCredential,
   mediaId: string
 ): Promise<InstagramComment[]> {
-  const url = new URL(`${instagramGraphBase()}/${mediaId}/comments`);
+  const url = new URL(`${graphBase(accessToken)}/${mediaId}/comments`);
   url.searchParams.set("fields", "id,text,from,timestamp");
-  url.searchParams.set("access_token", accessToken);
+  url.searchParams.set("access_token", tokenOf(accessToken));
 
   const response = await fetch(url.toString());
   const data = await handleResponse<{ data: InstagramComment[] }>(response);
@@ -496,18 +530,18 @@ export async function getMediaComments(
  * results.
  */
 export async function getRecentMediaComments(
-  accessToken: string,
+  accessToken: MetaCredential,
   mediaId: string,
   sinceMs: number,
   max = 800
 ): Promise<InstagramComment[]> {
   const results: InstagramComment[] = [];
 
-  const first = new URL(`${instagramGraphBase()}/${mediaId}/comments`);
+  const first = new URL(`${graphBase(accessToken)}/${mediaId}/comments`);
   first.searchParams.set("fields", "id,text,timestamp,from,replies{from}");
   first.searchParams.set("order", "reverse_chronological");
   first.searchParams.set("limit", "50");
-  first.searchParams.set("access_token", accessToken);
+  first.searchParams.set("access_token", tokenOf(accessToken));
 
   let nextUrl: string | null = first.toString();
 
@@ -565,7 +599,7 @@ export interface InstagramConversation {
  * transport and minimal-list failures remain visible rather than looking empty.
  */
 export async function getConversations(
-  accessToken: string,
+  accessToken: MetaCredential,
   igUserId: string
 ): Promise<InstagramConversation[]> {
   const fields =
@@ -583,14 +617,14 @@ export async function getConversations(
   async function readPage(limit: number, requestedFields: string): Promise<Page> {
     // Never follow Meta's next URL: rebuild on our trusted host and carry the
     // token separately. A messages.paging cursor must never advance this list.
-    const url = new URL(`${instagramGraphBase()}/${igUserId}/conversations`);
+    const url = new URL(`${graphBase(accessToken)}/${igUserId}/conversations`);
     url.searchParams.set("platform", "instagram");
     url.searchParams.set("fields", requestedFields);
     url.searchParams.set("limit", String(limit));
     if (after) url.searchParams.set("after", after);
     return handleResponse<Page>(
       await fetch(url.toString(), {
-        headers: { Authorization: `Bearer ${accessToken}` },
+        headers: { Authorization: `Bearer ${tokenOf(accessToken)}` },
         signal: AbortSignal.timeout(10_000),
       })
     );
@@ -650,12 +684,12 @@ export async function getConversations(
  * for the 20 most recent messages, newest first.
  */
 export async function getConversationMessages(
-  accessToken: string,
+  accessToken: MetaCredential,
   conversationId: string
 ): Promise<InstagramMessage[]> {
-  const url = new URL(`${instagramGraphBase()}/${conversationId}`);
+  const url = new URL(`${graphBase(accessToken)}/${conversationId}`);
   url.searchParams.set("fields", "messages{id,created_time,from,to,message}");
-  url.searchParams.set("access_token", accessToken);
+  url.searchParams.set("access_token", tokenOf(accessToken));
 
   const response = await fetch(url.toString());
   const data = await handleResponse<{ messages?: { data: InstagramMessage[] } }>(
@@ -664,13 +698,16 @@ export async function getConversationMessages(
   return data.messages?.data ?? [];
 }
 
-export async function getUserInfo(accessToken: string): Promise<InstagramUser> {
-  const url = new URL(`${instagramGraphBase()}/me`);
+export async function getUserInfo(accessToken: MetaCredential): Promise<InstagramUser> {
+  const url = new URL(`${graphBase(accessToken)}/${selfPath(accessToken)}`);
   url.searchParams.set(
     "fields",
-    "id,user_id,username,name,profile_picture_url,followers_count"
+    // Unified Login has one id for the account, and no `user_id` field.
+    typeof accessToken === "string"
+      ? "id,user_id,username,name,profile_picture_url,followers_count"
+      : "id,username,name,profile_picture_url,followers_count"
   );
-  url.searchParams.set("access_token", accessToken);
+  url.searchParams.set("access_token", tokenOf(accessToken));
 
   const response = await fetch(url.toString());
   return handleResponse<InstagramUser>(response);
@@ -683,13 +720,13 @@ const MEDIA_FIELDS =
 const MEDIA_PAGE_SIZE = 100;
 
 export async function getUserMedia(
-  accessToken: string,
+  accessToken: MetaCredential,
   limit = 25
 ): Promise<InstagramMedia[]> {
-  const url = new URL(`${instagramGraphBase()}/me/media`);
+  const url = new URL(`${graphBase(accessToken)}/${selfPath(accessToken)}/media`);
   url.searchParams.set("fields", MEDIA_FIELDS);
   url.searchParams.set("limit", limit.toString());
-  url.searchParams.set("access_token", accessToken);
+  url.searchParams.set("access_token", tokenOf(accessToken));
 
   const response = await fetch(url.toString());
   const data = await handleResponse<{ data: InstagramMedia[] }>(response);
@@ -703,15 +740,15 @@ export async function getUserMedia(
  * forever (and so downstream per-media insight calls stay bounded).
  */
 export async function getAllUserMedia(
-  accessToken: string,
+  accessToken: MetaCredential,
   max = 500
 ): Promise<InstagramMedia[]> {
   const results: InstagramMedia[] = [];
 
-  const first = new URL(`${instagramGraphBase()}/me/media`);
+  const first = new URL(`${graphBase(accessToken)}/${selfPath(accessToken)}/media`);
   first.searchParams.set("fields", MEDIA_FIELDS);
   first.searchParams.set("limit", String(Math.min(MEDIA_PAGE_SIZE, max)));
-  first.searchParams.set("access_token", accessToken);
+  first.searchParams.set("access_token", tokenOf(accessToken));
 
   let nextUrl: string | null = first.toString();
 
@@ -737,13 +774,13 @@ export async function getAllUserMedia(
  * the given media (e.g. `views` is not valid for image posts on some accounts).
  */
 export async function getMediaInsights(
-  accessToken: string,
+  accessToken: MetaCredential,
   mediaId: string,
   metrics: string[]
 ): Promise<InstagramMediaInsights> {
-  const url = new URL(`${instagramGraphBase()}/${mediaId}/insights`);
+  const url = new URL(`${graphBase(accessToken)}/${mediaId}/insights`);
   url.searchParams.set("metric", metrics.join(","));
-  url.searchParams.set("access_token", accessToken);
+  url.searchParams.set("access_token", tokenOf(accessToken));
 
   const response = await fetch(url.toString());
   const data = await handleResponse<{
@@ -783,7 +820,7 @@ const FOLLOWER_INSIGHT_MAX_DAYS = 30;
  * anchoring on a known `followers_count` and walking backwards.
  */
 export async function getFollowerCountSeries(
-  accessToken: string,
+  accessToken: MetaCredential,
   instagramAccountId: string,
   days: number = FOLLOWER_INSIGHT_MAX_DAYS
 ): Promise<FollowerCountPoint[] | null> {
@@ -791,12 +828,12 @@ export async function getFollowerCountSeries(
   const until = Math.floor(Date.now() / 1000);
   const since = until - (span - 1) * 86_400;
 
-  const url = new URL(`${instagramGraphBase()}/${instagramAccountId}/insights`);
+  const url = new URL(`${graphBase(accessToken)}/${instagramAccountId}/insights`);
   url.searchParams.set("metric", "follower_count");
   url.searchParams.set("period", "day");
   url.searchParams.set("since", String(since));
   url.searchParams.set("until", String(until));
-  url.searchParams.set("access_token", accessToken);
+  url.searchParams.set("access_token", tokenOf(accessToken));
 
   try {
     const response = await fetch(url.toString());
@@ -881,10 +918,19 @@ export async function subscribeInstagramAccountToWebhooks(
   return handleResponse(response);
 }
 
-export async function debugToken(inputToken: string, accessToken: string) {
-  const url = new URL(`${facebookGraphBase()}/debug_token`);
-  url.searchParams.set("input_token", inputToken);
-  url.searchParams.set("access_token", accessToken);
-  const response = await fetch(url.toString());
-  return handleResponse(response);
+/** Stop Meta sending this account's events to the app. */
+export async function unsubscribeInstagramAccount(
+  instagramAccountId: string,
+  accessToken: MetaCredential
+): Promise<void> {
+  await handleResponse(
+    await fetch(
+      `${graphBase(accessToken)}/${instagramAccountId}/subscribed_apps`,
+      {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${tokenOf(accessToken)}` },
+        signal: AbortSignal.timeout(15_000),
+      }
+    )
+  );
 }
