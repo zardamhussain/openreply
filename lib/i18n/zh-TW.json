@@ -624,5 +624,7 @@
   "Continue to Meta": "前往 Meta",
   "Switch to Meta": "切換到 Meta",
   "Switch back to Zernio": "切換回 Zernio",
-  "Connected through Meta": "透過 Meta 連接"
+  "Connected through Meta": "透過 Meta 連接",
+  "This account is already connected through Zernio": "此帳號已透過 Zernio 連接",
+  "Nothing was changed. To run it through your own Meta app, press “Switch to Meta” on the account below. Its campaigns and logs stay.": "未做任何變更。若要改用您自己的 Meta 應用程式，請在下方帳號按「切換到 Meta」。活動與記錄都會保留。"
 }

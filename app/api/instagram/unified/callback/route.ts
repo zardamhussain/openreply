@@ -79,7 +79,8 @@ export async function GET(request: NextRequest) {
     if (!connection.accounts.length) return settings("no_accounts");
 
     const result = await connectSharedAccounts(state.workspaceId, connection);
-    if (!result.connected.length) return settings("already_connected");
+    if (!result.connected.length)
+      return settings(result.onZernio.length ? "on_zernio" : "already_connected");
     if (result.messagesOff.length)
       return settings("messages_off", { username: result.messagesOff.join(",") });
     const limited = missingPermissions(connection.permissions, "all");

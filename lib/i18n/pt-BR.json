@@ -624,5 +624,7 @@
   "Continue to Meta": "Continuar para a Meta",
   "Switch to Meta": "Trocar para a Meta",
   "Switch back to Zernio": "Voltar para o Zernio",
-  "Connected through Meta": "Conectado pela Meta"
+  "Connected through Meta": "Conectado pela Meta",
+  "This account is already connected through Zernio": "Esta conta já está conectada pelo Zernio",
+  "Nothing was changed. To run it through your own Meta app, press “Switch to Meta” on the account below. Its campaigns and logs stay.": "Nada foi alterado. Para usá-la com seu próprio app da Meta, clique em “Trocar para a Meta” na conta abaixo. As campanhas e os registros são mantidos."
 }

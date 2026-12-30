@@ -33,6 +33,12 @@ const MESSAGES: Record<string, { tone: Tone; title: StaticMessageKey; detail: St
     detail:
       "That Instagram account is connected to another workspace. Disconnect it there first, or connect a different account.",
   },
+  on_zernio: {
+    tone: "warning",
+    title: "This account is already connected through Zernio",
+    detail:
+      "Nothing was changed. To run it through your own Meta app, press “Switch to Meta” on the account below. Its campaigns and logs stay.",
+  },
   no_accounts: {
     tone: "warning",
     title: "No Instagram account was shared",

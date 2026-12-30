@@ -106,7 +106,7 @@ If you use Claude Code, Cursor, or a similar tool, an assistant can walk you thr
 - BullMQ on Redis for the send queue and the worker
 - Auth.js (NextAuth) with email magic links through Resend or Postmark
 - Tailwind CSS for the interface
-- The official Instagram API with Instagram Login
+- The official Instagram API, through Meta's Unified Login
 
 For the complete stack — application libraries, the two runtime processes, and the services this runs on (Vercel, Neon, Redis Cloud, an Oracle Cloud always-free VM for the worker, Resend, Postmark, Meta) — see [docs/stack.md](docs/stack.md).
 

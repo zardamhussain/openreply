@@ -6,19 +6,27 @@ OpenReply uses the official Instagram API to send a private reply to someone who
 
 ## Permissions to request
 
-- `instagram_business_basic`
-- `instagram_business_manage_comments`
-- `instagram_business_manage_messages`
+- `instagram_basic`
+- `instagram_manage_comments`
+- `instagram_manage_messages`
+- `instagram_content_publish`, if they schedule posts
+- `instagram_manage_insights`, if they use the statistics
+
+An older app on the original Instagram login has the same permissions as `instagram_business_basic`, `instagram_business_manage_comments` and so on.
 
 ## Permission justifications
 
 Paste these into the App Review request, adjusted to your wording.
 
-`instagram_business_basic`. We use this to identify the connected Instagram professional account after the user authorizes through Instagram business login, so we can associate the account with their workspace and show which account each automation belongs to.
+`instagram_basic`. We use this to identify the connected Instagram professional account after the user authorizes through Meta, so we can associate the account with their workspace and show which account each automation belongs to.
 
-`instagram_business_manage_comments`. When a follower comments a keyword the account owner configured on the owner's own post or reel, we receive the comment through the comments webhook and, if the owner enabled it, post a public reply under that comment. We only act on comments on the connecting account's own media.
+`instagram_manage_comments`. When a follower comments a keyword the account owner configured on the owner's own post or reel, we receive the comment through the comments webhook and, if the owner enabled it, post a public reply under that comment. We only act on comments on the connecting account's own media.
 
-`instagram_business_manage_messages`. After a follower comments a configured keyword, we send that follower a one-time private reply with content the account owner set up, typically a link or answer the follower asked for by commenting. This is the standard Instagram comment-to-DM flow. We send one reply per matching comment and respect Meta's rate limits.
+`instagram_manage_messages`. After a follower comments a configured keyword, we send that follower a one-time private reply with content the account owner set up, typically a link or answer the follower asked for by commenting. This is the standard Instagram comment-to-DM flow. We send one reply per matching comment and respect Meta's rate limits.
+
+`instagram_content_publish`. The account owner writes and schedules a post in the app, and we publish it to their own account at the time they chose.
+
+`instagram_manage_insights`. We show the account owner how their own posts perform, such as views and reach.
 
 ## Screencast script
 

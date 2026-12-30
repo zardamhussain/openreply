@@ -39,12 +39,15 @@ export async function connectSharedAccounts(
 ) {
   const connected: string[] = [];
   const messagesOff: string[] = [];
+  /** In this workspace already, through Zernio. */
+  const onZernio: string[] = [];
 
   for (const account of connection.accounts) {
-    const { allowed } = await canConnectInstagramAccount({
+    const { allowed, reason } = await canConnectInstagramAccount({
       workspaceId,
       instagramId: account.id,
     });
+    if (reason === "on_zernio") onZernio.push(account.username);
     if (!allowed) continue;
 
     let webhookSubscribed = true;
@@ -102,5 +105,5 @@ export async function connectSharedAccounts(
     if (allowedMessages === false) messagesOff.push(account.username);
   }
 
-  return { connected, messagesOff };
+  return { connected, messagesOff, onZernio };
 }

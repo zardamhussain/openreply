@@ -198,16 +198,17 @@ describe.skipIf(!url)("Unified Login", () => {
   });
 
   it("leaves an account on Zernio or in another workspace as it is", async () => {
-    for (const data of [
-      { workspaceId: "ws", provider: "ZERNIO" as const, zernioAccountId: "z1" },
-      { workspaceId: "ws2", provider: "META" as const, zernioAccountId: null },
-    ]) {
+    for (const [result, data] of [
+      ["on_zernio", { workspaceId: "ws", provider: "ZERNIO" as const, zernioAccountId: "z1" }],
+      ["already_connected", { workspaceId: "ws2", provider: "ZERNIO" as const, zernioAccountId: "z1" }],
+      ["already_connected", { workspaceId: "ws2", provider: "META" as const, zernioAccountId: null }],
+    ] as const) {
       await h.db.socialAccount.deleteMany();
       const before = await h.db.socialAccount.create({
         data: { ...data, platform: "INSTAGRAM", platformUserId: "ig1", username: "old", accessToken: "old" },
       });
       grant();
-      expect((await finish()).searchParams.get("instagram")).toBe("already_connected");
+      expect((await finish()).searchParams.get("instagram")).toBe(result);
       expect(await account()).toEqual(before);
       expect(meta.state.subscriptions.size).toBe(0);
     }

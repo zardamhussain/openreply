@@ -9,9 +9,9 @@ If you use a coding assistant, start with [Set it up with an AI assistant](#set-
 | Connection | What you configure | Costs |
 | --- | --- | --- |
 | **[Zernio](zernio.md), recommended for simpler connection setup** | A Zernio API key in Settings, a profile, and an Instagram account. OpenReply registers the webhook. No own Meta app or Meta secrets required. | Optional paid provider, plus your hosting. |
-| **[Your own Meta app](#the-meta-app)** | Your Meta app, Instagram Login, app secrets, webhook, and App Review where required. | Your hosting and any other services you use. No Zernio subscription. |
+| **[Your own Meta app](#the-meta-app)** | Your Meta app, its login configuration, app secret, webhook, and App Review where required. | Your hosting and any other services you use. No Zernio subscription. |
 
-Both use the official Instagram API and remain subject to Instagram’s policies, account requirements, permissions, rate limits, and messaging windows. Both need PostgreSQL, Redis, email delivery, and a running worker. Existing connections are not migrated automatically.
+Both use the official Instagram API and remain subject to Instagram’s policies, account requirements, permissions, rate limits, and messaging windows. Both need PostgreSQL, Redis, email delivery, and a running worker. An account can be [moved from Zernio to your own Meta app](#moving-an-account-from-zernio-to-your-meta-app), and back, without losing anything.
 
 Learn about the optional provider at [Zernio](https://zernio.com/?utm_source=openreply&utm_medium=sponsorship&utm_campaign=openreply-integration&utm_content=setup-provider). Check the [provider guide and feature limits](zernio.md) before choosing.
 
@@ -114,11 +114,12 @@ Copy `.env.example` to `.env` for local work, or set these in Vercel and Railway
 
 | Variable | What it is |
 | --- | --- |
-| `META_GRAPH_API_VERSION` | Graph API version, for example `v25.0`. |
-| `INSTAGRAM_APP_ID` | From the Meta app, see Step 6. |
-| `INSTAGRAM_APP_SECRET` | From the Meta app. |
-| `FACEBOOK_APP_SECRET` | From the Meta app. |
+| `META_APP_ID` | The Meta app's own ID, see Step 5. |
+| `FACEBOOK_APP_SECRET` | The Meta app's own secret. It also proves that webhooks come from Meta. |
+| `META_LOGIN_CONFIG_ID` | The number of the login configuration, see Step 5. |
 | `WEBHOOK_VERIFY_TOKEN` | Any random string. You paste the same value into Meta's webhook config. |
+| `META_UNIFIED_GRAPH_API_VERSION` | Optional. Graph API version for these accounts. Default `v27.0`. |
+| `INSTAGRAM_APP_ID`, `INSTAGRAM_APP_SECRET`, `META_GRAPH_API_VERSION` | Only for an older app that uses the [original Instagram login](#older-apps-the-original-instagram-login). |
 
 **Threads only.** Leave these unset if you do not connect Threads accounts:
 
@@ -153,7 +154,7 @@ It runs hourly and deletes 1,000 rows at a time, up to 50,000 per run. The histo
 
 After deployment, sign in as a workspace owner or admin and follow [docs/zernio.md](zernio.md). Save an unrestricted read/write API key with Inbox access, select your existing Zernio profile, then import an Instagram account or connect a new one through Zernio. OpenReply creates its webhook automatically.
 
-You can skip the entire Meta app section below and continue at [Test it end to end](#test-it-end-to-end). No `INSTAGRAM_APP_ID`, `INSTAGRAM_APP_SECRET`, `FACEBOOK_APP_SECRET`, or `WEBHOOK_VERIFY_TOKEN` is needed for this path.
+You can skip the entire Meta app section below and continue at [Test it end to end](#test-it-end-to-end). None of the direct Meta variables is needed for this path.
 
 **Several Zernio API keys at once.** A workspace can hold more than one Zernio connection. Each one has its own API key, its own profile, its own webhook, and its own set of imported accounts. Use it when different accounts come from different Zernio organisations or profiles — for example one key for your own agency accounts and another for a client's.
 
@@ -165,70 +166,73 @@ Each connection gets its own webhook URL, `/api/zernio/webhook/{workspaceId}/{co
 
 This is the slow part. The code works out of the box; getting Meta to send you comment events is where people lose an afternoon. Every step here exists because skipping it breaks something later. Have your Vercel domain from Step 3 ready, you will paste it in a few times.
 
+New Meta apps connect Instagram through **Unified Login**. You need no Facebook Page. If your app is older and its dashboard shows "API setup with Instagram login", see [Older apps](#older-apps-the-original-instagram-login).
+
 ### Step 4: Create the Meta app
 
 Go to [developers.facebook.com/apps](https://developers.facebook.com/apps) and create an app.
 
-- App type: Business.
 - Contact email: one you actually check.
+- Use case: **Manage messaging & content on Instagram**. Do not add the Marketing API use case; it has its own review and can block publishing.
+- Business: choose or create a business portfolio. Without one, Unified Login does not appear. Meta wants the portfolio that owns the app to be a different one from the portfolio that owns the Instagram account, so you may need two.
 
-When it asks you to add a use case, filter to All, then choose Manage messaging and content on Instagram. Do not pick "Create and manage ads with Marketing API", and do not pick "Authenticate with Facebook Login". OpenReply uses Instagram Login. Picking the Facebook Login variant makes the OAuth flow fail later with a mismatched client error.
+### Step 5: Create the login configuration and collect three values
 
-If you accidentally added the Marketing API use case, remove it. It has its own heavy review requirements and can block publishing.
+Open Use cases, Manage messaging & content on Instagram, Customize, then **API setup with Unified login**. Create a configuration with exactly these permissions:
 
-### Step 5: Collect the three secrets
+| Permission | Used for |
+| --- | --- |
+| `instagram_basic` | The profile and its posts |
+| `instagram_manage_comments` | Reading comments, public replies |
+| `instagram_manage_messages` | DMs, buttons, the inbox |
+| `instagram_content_publish` | Scheduled posts |
+| `instagram_manage_insights` | Statistics. Meta does not turn this one on by itself. |
 
-There are two app secrets and two app IDs, which is confusing. Here is what maps to what.
+Let the token never expire if Meta offers the choice. If it has to expire, also add `business_management`: Meta only renews such a token with it. Otherwise connect the account again before the date shown in Settings.
 
 | Environment variable | Where it lives |
 | --- | --- |
-| `INSTAGRAM_APP_ID` | Instagram, API setup with Instagram login. A number like `2036...` |
-| `INSTAGRAM_APP_SECRET` | Same page, click Show |
+| `META_APP_ID` | App settings, Basic, App ID |
 | `FACEBOOK_APP_SECRET` | App settings, Basic, App secret, click Show |
+| `META_LOGIN_CONFIG_ID` | The `config_id=` number inside the login URL of the configuration |
 
-The Instagram app ID is not the same number as the Facebook App ID shown on the Basic settings page. Use the one under the Instagram product.
+The "Instagram app ID" and "Instagram app secret" belong to the original login. They do not work here.
 
-OpenReply verifies webhook signatures against both `FACEBOOK_APP_SECRET` and `INSTAGRAM_APP_SECRET`, so you do not have to guess which one Meta signs with. Set both.
+### Step 6: Give the Instagram account a role, and allow messages
 
-### Step 6: Add your Instagram account as a tester, and accept the invite
+Until the app has Advanced Access, only accounts with a role on it can connect, your own included.
 
-This is the step people miss, and it produces the error "Insufficient Developer Role" on the Instagram login screen. In development, only accounts that have a role on your app can connect. Even your own account has to be added and accept.
+1. In the app dashboard, under Generate access tokens or App roles, invite the exact Instagram username as an Instagram tester.
+2. On instagram.com as that account, open Settings, Website permissions, Apps and websites, Tester invites, and accept.
+3. In the Instagram app, turn on **Allow access to messages** in the message settings. While it is off, Instagram refuses every DM. OpenReply tells you after connecting if it is off.
 
-There are two halves. Both are required.
+The person who connects needs a role on the app and full control of the portfolio that owns the Instagram account.
 
-Half one, on the Meta side. In the app dashboard, open App roles, then Roles (in the newer console this is also reachable from the Instagram product under "Generate access tokens"). Find the section for Instagram testers, click add, and enter the exact Instagram username of the account you want to connect. Send the invite.
+### Step 7: Register the redirect
 
-Half two, on the Instagram side. This is the part that gets skipped. Open Instagram as that account (the phone app is easiest):
-
-1. Go to your profile, then the menu, then Settings and activity.
-2. Open Apps and websites (older versions: Website permissions, then Apps and websites).
-3. Open Tester invites.
-4. Accept the invite from your app.
-
-Until you accept here, the account is not really a tester and the login will keep failing. If you do not see the invite, double-check you sent it to the exact username and that the account is a Business or Creator account.
-
-### Step 7: Register the OAuth redirect
-
-In the Instagram product, open Set up Instagram business login, then Business login settings. In the OAuth redirect URIs field, add exactly, using your Vercel domain:
+On the same page, add exactly this as the redirect URL, with your own domain:
 
 ```
-https://your-app.vercel.app/api/instagram/callback
+https://your-app.vercel.app/api/instagram/unified/callback
 ```
 
-No trailing slash. If this is missing or wrong, connecting an account fails with a redirect_uri mismatch. You can register more than one, which is useful if you change domains later; keep the old and new both listed.
-
-You do not need the "Embed URL" that Meta shows here. OpenReply builds its own login URL. Users connect by opening your app, going to Settings, and clicking Connect Instagram.
+No trailing slash. If it is missing or different, Meta refuses the login. Users connect in OpenReply under Settings with **Connect using your own Meta app**, and one login connects every Instagram account they share there.
 
 ### Step 8: Configure the webhook
 
-Still in the Instagram product, find the Configure webhooks step.
+Still on that page, find Configure webhooks.
 
 - Callback URL: `https://your-app.vercel.app/api/webhook`
 - Verify token: the value of `WEBHOOK_VERIFY_TOKEN` from your environment
 - Click Verify and save. It should succeed immediately, because the app answers Meta's verification challenge. If the button is greyed out, click into the verify-token field and paste the token again; editing the callback URL often clears it.
-- Subscribe to the `comments` field, and to `messages` as well.
+- Subscribe to all four of these fields:
 
-Both fields matter. `comments` carries comment-to-DM, which is what most people come here for. `messages` carries inbound DMs and Story replies, which is what a campaign's "also reply when someone DMs these words" toggle runs on. Subscribe to `comments` alone and that toggle looks enabled but never fires, because the events it needs are never delivered.
+| Field | Without it |
+| --- | --- |
+| `comments` | Comments are only found by the slower backup check |
+| `messages` | "Also reply when someone DMs these words" never fires |
+| `messaging_postbacks` | Taps on DM buttons do nothing, so the opening DM and the follow check stop there |
+| `messaging_seen` | People who read the opening DM but never tap get no follow-up |
 
 To test delivery without a real comment, click Test next to `comments`, then click Send to My Server. This is a two-step control. Clicking Test only previews the sample payload; the second button is what actually POSTs it to your endpoint. After sending, a row should appear in your `WebhookEvent` table.
 
@@ -250,21 +254,45 @@ Then publish. Depending on your access level, Meta may let you go live for your 
 
 ### Publishing is not Advanced Access: every account still needs a role on the app
 
-This one costs an afternoon because the symptom points nowhere near the cause.
+A published app still holds **Standard Access**, which only covers Instagram accounts that have a role on it. Publishing makes the app live; it does not widen who the permissions apply to. Advanced Access, which covers everyone else, comes only from App Review.
 
-A published app still holds **Standard Access** to `instagram_business_basic`, `instagram_business_manage_comments`, and `instagram_business_manage_messages`. Standard Access only covers Instagram accounts that have a role on your app — admins, developers, and Instagram testers. Publishing makes the app live; it does not widen who the permissions apply to. Advanced Access, which covers everyone else, comes only from App Review.
+So a second account can fail although the first one works, with the same app and the same code. For your own accounts, repeat Step 6 for each one. For accounts you do not control, you need App Review: see [META_APP_REVIEW.md](../META_APP_REVIEW.md).
 
-So connecting a second account fails even though the first one works, on the same app, with the same code.
+Meta's pages disagree on whether comment webhooks also work with Standard Access. If they do not arrive although everything else works, OpenReply still finds comments on active posts by checking them about every 5 minutes. DM keywords and button taps have no such backup.
 
-The symptom: Instagram's consent screen appears and the login succeeds, the code exchange at `api.instagram.com/oauth/access_token` returns a normal `IGAA…` token with all the requested permissions — and then every single call against `graph.instagram.com` is refused:
+### What Unified Login does not offer
 
-```
-Unsupported request - method type: get  [code=100, type=IGApiException]
-```
+- Meta's Handover Protocol, and switching a personal account to a professional one during the login. Switch it in the Instagram app first.
+- Meta does not document the follow check for this login. When Instagram does not say whether someone follows, OpenReply asks a new person to follow first, and trusts the person's tap on the button.
 
-`/access_token`, `/refresh_access_token`, `/me` — all of them, identically. Nothing about the message suggests a missing role, and the token itself looks fine.
+### Older apps: the original Instagram login
 
-The fix for your own accounts is the same two-part dance as Step 6, once per account: invite the Instagram username under App roles, Roles, Instagram testers, then accept the invite inside Instagram under Edit profile, Apps and websites, Tester invites. For accounts you do not control, you need App Review — see [META_APP_REVIEW.md](../META_APP_REVIEW.md).
+An app whose dashboard shows **API setup with Instagram login** can keep using it, and accounts connected that way keep working after you set up Unified Login. OpenReply uses this login when `META_APP_ID` and `META_LOGIN_CONFIG_ID` are not set.
+
+| Environment variable | Where it lives |
+| --- | --- |
+| `INSTAGRAM_APP_ID` | Instagram, API setup with Instagram login. Not the App ID on the Basic page. |
+| `INSTAGRAM_APP_SECRET` | Same page, click Show |
+| `FACEBOOK_APP_SECRET` | App settings, Basic, App secret |
+
+- The redirect is `https://your-app.vercel.app/api/instagram/callback`, under Set up Instagram business login.
+- Steps 6, 8 and 9 are the same. "Insufficient Developer Role" on the login screen means the tester invite was not accepted.
+- If the login works but every call then fails with `Unsupported request - method type: get [code=100, type=IGApiException]`, the account has no role on the app either.
+- If both logins are set up, `/api/instagram/connect?login=instagram` still opens this one.
+
+### Moving an account from Zernio to your Meta app
+
+Do not disconnect the account: that deletes its campaigns and history. Do this instead, as a workspace owner or admin:
+
+1. Finish the steps above and restart OpenReply. Connect a spare Instagram account first and check that it answers a comment.
+2. In Settings, under Instagram Connection, press **Switch to Meta** on the account. OpenReply lists the posts waiting on Zernio's schedule and asks before it moves them.
+3. Log in at Meta and choose the same account.
+
+OpenReply checks that it is the same Instagram account, that all five permissions were granted, that messages are allowed, and that your campaigns' posts and comments have the same IDs there. Then it switches everything in one step. If any check fails, nothing changes and Zernio stays in charge. Campaigns, logs, clicks, follower history and links in DMs you already sent stay.
+
+Posts are never published twice: a post waiting at Zernio is taken off its schedule before OpenReply publishes it, and a switch is refused while a post is being published or is due within 10 minutes. The taken posts stay in Zernio as drafts; do not publish them there.
+
+**Switch back to Zernio** on the same account undoes it. Keep the account connected in Zernio for that, and keep Zernio's own automations off. After switching back, Meta still reports button taps, so buttons in DMs already sent keep working.
 
 ## The Threads app
 

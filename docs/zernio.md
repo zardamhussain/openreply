@@ -12,7 +12,7 @@ Zernio is an **optional paid connection provider**. It manages the Instagram and
 - Have a Zernio account with the access needed for Instagram and Inbox, and an existing Zernio profile to use with the workspace.
 - Use an Instagram Business or Creator account. Instagram’s permissions, messaging windows, rate limits, and platform policies still apply.
 
-You do **not** need the direct Meta environment variables (`INSTAGRAM_APP_ID`, `INSTAGRAM_APP_SECRET`, `FACEBOOK_APP_SECRET`, `WEBHOOK_VERIFY_TOKEN`) for Zernio accounts. Keep them if you also use direct Meta accounts.
+You do **not** need the direct Meta environment variables (`META_APP_ID`, `META_LOGIN_CONFIG_ID`, `FACEBOOK_APP_SECRET`, `WEBHOOK_VERIFY_TOKEN`) for Zernio accounts. Keep them if you also use direct Meta accounts.
 
 ## Connect from Settings
 
@@ -23,7 +23,7 @@ You do **not** need the direct Meta environment variables (`INSTAGRAM_APP_ID`, `
 5. Create your campaign **in OpenReply**. Do not create a matching automation in Zernio, which could send duplicate replies.
 6. Comment a test keyword from a different Instagram account. Confirm the private reply arrives and appears as sent in OpenReply’s DM Logs.
 
-A saved Zernio connection has one selected profile. Existing direct Meta accounts stay direct Meta; this integration does not migrate providers. An account already connected elsewhere or through the other provider cannot be silently imported over that connection.
+A saved Zernio connection has one selected profile. Importing never changes an account that is connected directly to Meta or in another workspace. To move an account to your own Meta app, and back, use **Switch to Meta** on the account in Settings: see [Moving an account](setup.md#moving-an-account-from-zernio-to-your-meta-app).
 
 **A workspace can hold several Zernio connections.** Each one has its own API key, profile, webhook, and imported accounts, which is what you need when accounts come from different Zernio organisations or profiles. Add one with **Add another Zernio connection**. An imported account records the connection it came from, so the right API key answers for it, and each connection registers its own webhook URL.
 
@@ -50,7 +50,7 @@ If connection setup fails, check that the API key is unrestricted, read/write, a
 
 If you change your public deployment URL, update `NEXTAUTH_URL` on both processes and reconfigure the Zernio connection so its webhook targets the new URL. Check delivery again before relying on campaigns.
 
-Disconnecting an account from OpenReply does **not** delete it from Zernio. Manage the upstream account in Zernio separately. There is no automatic migration between Zernio and direct Meta.
+Disconnecting an account from OpenReply does **not** delete it from Zernio. Manage the upstream account in Zernio separately. To move an account to direct Meta, do not disconnect it: use [Switch to Meta](setup.md#moving-an-account-from-zernio-to-your-meta-app).
 
 OpenReply does not append Zernio branding or promotional text to customer messages.
 

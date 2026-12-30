@@ -12,11 +12,16 @@ export async function canConnectInstagramAccount({
     select: { workspaceId: true, provider: true },
   });
 
-  if (existingAccount && (existingAccount.workspaceId !== workspaceId || existingAccount.provider === "ZERNIO")) {
+  if (existingAccount && existingAccount.workspaceId !== workspaceId) {
     return {
       allowed: false,
       reason: "already_connected" as const,
     };
+  }
+  // Connecting would replace the Zernio connection without its checks. Moving
+  // an account has its own action.
+  if (existingAccount?.provider === "ZERNIO") {
+    return { allowed: false, reason: "on_zernio" as const };
   }
 
   return {

@@ -624,5 +624,7 @@
   "Continue to Meta": "Перейти к Meta",
   "Switch to Meta": "Переключить на Meta",
   "Switch back to Zernio": "Вернуть на Zernio",
-  "Connected through Meta": "Подключён через Meta"
+  "Connected through Meta": "Подключён через Meta",
+  "This account is already connected through Zernio": "Этот аккаунт уже подключён через Zernio",
+  "Nothing was changed. To run it through your own Meta app, press “Switch to Meta” on the account below. Its campaigns and logs stay.": "Ничего не изменено. Чтобы перевести его на своё приложение Meta, нажмите «Переключить на Meta» у этого аккаунта ниже. Кампании и журналы сохранятся."
 }
