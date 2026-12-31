@@ -206,7 +206,17 @@ Until the app has Advanced Access, only accounts with a role on it can connect, 
 2. On instagram.com as that account, open Settings, Website permissions, Apps and websites, Tester invites, and accept.
 3. In the Instagram app, turn on **Allow access to messages** in the message settings. While it is off, Instagram refuses every DM. OpenReply tells you after connecting if it is off.
 
-The person who connects needs a role on the app and full control of the portfolio that owns the Instagram account.
+The person who connects needs a role on the app and full control of the portfolio that owns the Instagram account. The Instagram tester invite covers the Instagram account, not a person's Facebook account. So for the first login choose the Facebook option and log in as an administrator of the app.
+
+If the login fails, look for **Instagram login checked** in the web server's log or in the `OperationalEvent` table. It lists what Meta granted, never the token:
+
+| It says | Look at |
+| --- | --- |
+| `permissions` is empty or lacks one | Whether the person has a role on the app, and whether the login configuration lists the permission |
+| `missing` is empty and `accountsGranted` is `false` | Whether the person chose the portfolio that owns the Instagram account, has full control of it, and it is not the one that owns the app |
+| `tokenType` is not a system user | The configuration has to use a system-user access token |
+
+Before another attempt, remove the app in the Meta business settings of the portfolio that owns the Instagram account, under Integrations, Connected apps, so Meta asks for everything again.
 
 ### Step 7: Register the redirect
 

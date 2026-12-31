@@ -123,6 +123,7 @@ export function fakeMeta({ appId = "111", appSecret = "meta-secret" } = {}) {
           is_valid: Boolean(token && !token.expired),
           expires_at: token?.expiresAt ?? 0,
           scopes: token?.permissions ?? [],
+          type: "SYSTEM_USER",
         },
       });
     }
@@ -136,13 +137,16 @@ export function fakeMeta({ appId = "111", appSecret = "meta-secret" } = {}) {
         : error({ status: 403, code: 200, message: `Requires ${permission} permission` });
 
     if (path === "/me") return Response.json({ client_business_id: token.businessId, id: "system-user" });
-    if (path === "/me/assigned_instagram_accounts")
+    if (path === "/me/assigned_instagram_accounts") {
+      if (!token.permissions.includes("instagram_basic"))
+        return error({ code: 100, message: "(#100) Requires instagram_basic permission to manage the object" });
       return Response.json({
         data: token.accounts.map((id) => {
           const account = state.accounts.get(id)!;
           return { id, username: account.username, name: account.name };
         }),
       });
+    }
 
     const [, node, edge] = path.split("/").map(decodeURIComponent);
     if (node === token.businessId && edge === "system_user_access_tokens") {

@@ -7,6 +7,8 @@ import { connectSharedAccounts } from "@/lib/meta/connect-unified";
 import { verifyOAuthState } from "@/lib/meta/oauth";
 import {
   completeUnifiedLogin,
+  type LoginCheck,
+  MissingPermissionsError,
   missingPermissions,
   unifiedRedirectUri,
 } from "@/lib/meta/unified";
@@ -67,11 +69,29 @@ export async function GET(request: NextRequest) {
   if (!membership || !canManageWorkspace(membership.role))
     return settings("forbidden");
 
+  // Permission names, token type and dates only: never the token or the code.
+  const recordCheck = async (check: LoginCheck) => {
+    const complete = !check.missing.length && check.accountsGranted === true;
+    const payload = { ...check, expiresAt: check.expiresAt?.toISOString() ?? "never" };
+    console.info("[Unified Login] Granted:", JSON.stringify(payload));
+    await prisma.operationalEvent
+      .create({
+        data: {
+          source: "SYSTEM",
+          level: complete ? "INFO" : "WARNING",
+          workspaceId: state.workspaceId,
+          message: "Instagram login checked",
+          payload,
+        },
+      })
+      .catch(() => {});
+  };
+
   try {
-    const connection = await completeUnifiedLogin(
-      code,
-      unifiedRedirectUri(baseUrl)
-    );
+    const connection = await completeUnifiedLogin(code, unifiedRedirectUri(baseUrl), {
+      wanted: switching ? "all" : "required",
+      onCheck: recordCheck,
+    });
     if (switching) {
       const username = await switchToMeta({
         workspaceId: state.workspaceId,
@@ -80,9 +100,6 @@ export async function GET(request: NextRequest) {
       });
       return settings("switched", { to: "meta", username });
     }
-    const missing = missingPermissions(connection.permissions, "required");
-    if (missing.length)
-      return settings("missing_permissions", { missing: missing.join(",") });
     if (!connection.accounts.length) return settings("no_accounts");
 
     const result = await connectSharedAccounts(state.workspaceId, connection);
@@ -97,6 +114,10 @@ export async function GET(request: NextRequest) {
   } catch (error) {
     if (error instanceof SwitchError)
       return notSwitched(error.reason, error.names);
+    if (error instanceof MissingPermissionsError)
+      return switching
+        ? notSwitched("permissions", error.missing)
+        : settings("missing_permissions", { missing: error.missing.join(",") });
     const reason = error instanceof Error ? error.message : "Unknown error";
     console.error("[Unified Login] Connection failed:", reason);
     // The only diagnostic a self-hoster gets for a failed connect.

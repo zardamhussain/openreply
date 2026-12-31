@@ -112,8 +112,13 @@ describe.skipIf(!url)("Unified Login", () => {
   it("sends the owner to Meta's login with the configuration", async () => {
     const response = await connect(new Request(`${BASE}/api/instagram/connect?publishing=1`));
     const login = new URL(response.headers.get("location")!);
-    expect(login.origin + login.pathname).toBe("https://www.facebook.com/v27.0/dialog/oauth");
-    expect(Object.fromEntries(login.searchParams)).toMatchObject({
+    expect(login.origin + login.pathname).toBe("https://www.facebook.com/dialog/oauth");
+    // The parameters of the Login URL that Meta's dashboard generates, and no scope.
+    expect(Object.fromEntries(login.searchParams)).toEqual({
+      state: expect.any(String),
+      prompt: "login",
+      display: "popup",
+      override_default_response_type: "true",
       client_id: "111",
       config_id: "222",
       response_type: "code",
@@ -174,6 +179,56 @@ describe.skipIf(!url)("Unified Login", () => {
     expect(to.searchParams.get("instagram")).toBe("missing_permissions");
     expect(to.searchParams.get("missing")).toBe("instagram_manage_messages");
     expect(await account()).toBeNull();
+  });
+
+  const checks = () => h.db.operationalEvent.findMany({ where: { message: "Instagram login checked" } });
+
+  it("names the permissions when Meta grants none, instead of showing Meta's error", async () => {
+    grant({ permissions: [], accounts: [] });
+    const to = await finish();
+    expect(Object.fromEntries(to.searchParams)).toEqual({
+      instagram: "missing_permissions",
+      missing: "instagram_basic,instagram_manage_comments,instagram_manage_messages",
+    });
+    // Asking anyway is what made Meta answer "Requires instagram_basic permission".
+    expect(meta.state.of("GET", /assigned_instagram_accounts/)).toHaveLength(0);
+    expect(await account()).toBeNull();
+    expect(await checks()).toMatchObject([
+      { level: "WARNING", payload: { tokenType: "SYSTEM_USER", permissions: [], missing: ALL_UNIFIED_PERMISSIONS, accountsGranted: null, expiresAt: "never" } },
+    ]);
+  });
+
+  it("says that no account was shared when Meta has the permission but refuses the list", async () => {
+    meta.state.fail = (c) =>
+      c.path === "/me/assigned_instagram_accounts"
+        ? { code: 100, message: "(#100) Requires instagram_basic permission to manage the object" }
+        : undefined;
+    expect((await finish()).searchParams.get("instagram")).toBe("no_accounts");
+    expect(await checks()).toMatchObject([{ level: "WARNING", payload: { missing: [], accountsGranted: false } }]);
+  });
+
+  it("does not take another failure of the list for a missing account", async () => {
+    meta.state.fail = (c) =>
+      c.path === "/me/assigned_instagram_accounts" ? { code: 2, message: "Service temporarily unavailable" } : undefined;
+    const to = await finish();
+    expect(to.searchParams.get("instagram")).toBe("failed");
+    expect(to.searchParams.get("reason")).toContain("Service temporarily unavailable");
+    expect(await checks()).toMatchObject([{ payload: { accountsGranted: null } }]);
+  });
+
+  it("logs what was granted, and never the token, the code or the secret", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    grant({ expiresAt: 1_900_000_000 });
+    await finish();
+    const events = await h.db.operationalEvent.findMany();
+    expect(await checks()).toMatchObject([
+      { level: "INFO", payload: { missing: [], accountsGranted: true, expiresAt: "2030-03-17T17:46:40.000Z" } },
+    ]);
+    expect(Object.keys((await checks())[0].payload as object).sort()).toEqual(
+      ["accountsGranted", "expiresAt", "missing", "permissions", "tokenType"]
+    );
+    const logged = JSON.stringify([events, info.mock.calls, vi.mocked(console.error).mock.calls]);
+    for (const secret of ["business-token", "meta-secret", '"code"']) expect(logged).not.toContain(secret);
   });
 
   it("connects without publishing, and says so", async () => {

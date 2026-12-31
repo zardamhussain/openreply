@@ -9,7 +9,7 @@ export const SWITCH_REASONS = {
   denied: "The login at Meta was cancelled.",
   login: "The login at Meta did not finish. Try again in a few minutes.",
   permissions:
-    "Meta did not grant every permission. Start again, leave them all on, and check that the login configuration of your Meta app lists these:",
+    "Meta did not grant every permission. Start again and leave them all on. If your Meta app only has Standard Access, choose the Facebook option and log in as a person who has a role on the app and full control of the business portfolio that owns the Instagram account. Check that the login configuration of your Meta app lists these permissions:",
   wrong_account:
     "This account was not among the Instagram accounts you shared at Meta. Start again and choose this one. You shared:",
   id_mismatch:

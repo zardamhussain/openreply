@@ -8,10 +8,11 @@
  * https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-unified-login
  */
 import { createHmac } from "node:crypto";
-import { getUnifiedGraphApiVersion, requireEnv } from "@/lib/env";
+import { requireEnv } from "@/lib/env";
 import {
   handleResponse,
   MetaApiError,
+  PermissionError,
   unifiedGraphBase,
   type MetaCredential,
 } from "./client";
@@ -58,6 +59,26 @@ export interface UnifiedConnection {
   accounts: SharedInstagramAccount[];
 }
 
+/** What a login gave, for the logs. Never put the token or the code in here. */
+export interface LoginCheck {
+  /** As Meta names it. OpenReply needs a system user token. */
+  tokenType: string | null;
+  permissions: string[];
+  missing: string[];
+  /** Null while unknown: without the permissions Meta is not asked. */
+  accountsGranted: boolean | null;
+  /** Null when the token does not expire. */
+  expiresAt: Date | null;
+}
+
+/** The login worked, but Meta left out permissions that OpenReply needs. */
+export class MissingPermissionsError extends Error {
+  constructor(public missing: string[]) {
+    super(`Meta did not grant: ${missing.join(", ")}`);
+    this.name = "MissingPermissionsError";
+  }
+}
+
 export function unifiedRedirectUri(baseUrl: string) {
   return `${baseUrl}/api/instagram/unified/callback`;
 }
@@ -65,7 +86,8 @@ export function unifiedRedirectUri(baseUrl: string) {
 /**
  * Meta's login page. The permissions come from the configuration, publishing
  * included, so none are listed here. `prompt=login` always offers both the
- * Instagram and the Facebook option.
+ * Instagram and the Facebook option. The rest is what the Login URL in Meta's
+ * dashboard has: a system user token needs `override_default_response_type`.
  */
 export function getUnifiedAuthorizationUrl(redirectUri: string, state: string) {
   const params = new URLSearchParams({
@@ -73,10 +95,12 @@ export function getUnifiedAuthorizationUrl(redirectUri: string, state: string) {
     config_id: requireEnv("META_LOGIN_CONFIG_ID"),
     redirect_uri: redirectUri,
     response_type: "code",
+    override_default_response_type: "true",
+    display: "popup",
     prompt: "login",
     state,
   });
-  return `https://www.facebook.com/${getUnifiedGraphApiVersion()}/dialog/oauth?${params}`;
+  return `https://www.facebook.com/dialog/oauth?${params}`;
 }
 
 async function get<T>(
@@ -99,6 +123,7 @@ async function inspectToken(accessToken: string) {
     data?: {
       app_id?: string;
       is_valid?: boolean;
+      type?: string;
       /** Seconds since 1970, or 0 for a token that does not expire. */
       expires_at?: number;
       scopes?: string[];
@@ -111,6 +136,7 @@ async function inspectToken(accessToken: string) {
   if (!data?.is_valid || String(data.app_id) !== requireEnv("META_APP_ID"))
     throw new Error("Meta returned a token that is not valid for this app.");
   return {
+    tokenType: data.type ?? null,
     permissions: data.scopes ?? [],
     expiresAt: data.expires_at ? new Date(data.expires_at * 1000) : null,
   };
@@ -141,10 +167,22 @@ async function listSharedAccounts(accessToken: string) {
   return accounts;
 }
 
-/** Turn the code from the login page into a checked connection. */
+/**
+ * Turn the code from the login page into a checked connection. The permissions
+ * come first: without them Meta refuses the account list with an error that
+ * tells the owner nothing about what to do.
+ */
 export async function completeUnifiedLogin(
   code: string,
-  redirectUri: string
+  redirectUri: string,
+  {
+    wanted,
+    onCheck,
+  }: {
+    wanted: "required" | "all";
+    /** Called once, also when the login then fails. */
+    onCheck: (check: LoginCheck) => Promise<void>;
+  }
 ): Promise<UnifiedConnection> {
   const { access_token: accessToken } = await get<{ access_token?: string }>(
     "/oauth/access_token",
@@ -158,19 +196,37 @@ export async function completeUnifiedLogin(
   );
   if (!accessToken) throw new Error("Meta returned no access token.");
 
-  const [token, me, accounts] = await Promise.all([
-    inspectToken(accessToken),
-    get<{ client_business_id?: string }>("/me", accessToken, {
+  const { tokenType, permissions, expiresAt } = await inspectToken(accessToken);
+  let accountsGranted: boolean | null = null;
+  try {
+    const missing = missingPermissions(permissions, wanted);
+    if (missing.length) throw new MissingPermissionsError(missing);
+
+    const accounts = await listSharedAccounts(accessToken).catch((error) => {
+      // The permission is there, so Meta means that it covers no account.
+      if (error instanceof PermissionError && /permission/i.test(error.message)) return [];
+      throw error;
+    });
+    accountsGranted = accounts.length > 0;
+    const me = await get<{ client_business_id?: string }>("/me", accessToken, {
       fields: "client_business_id",
-    }),
-    listSharedAccounts(accessToken),
-  ]);
-  return {
-    accessToken,
-    ...token,
-    businessId: me.client_business_id ?? null,
-    accounts,
-  };
+    });
+    return {
+      accessToken,
+      permissions,
+      expiresAt,
+      businessId: me.client_business_id ?? null,
+      accounts,
+    };
+  } finally {
+    await onCheck({
+      tokenType,
+      permissions,
+      missing: missingPermissions(permissions, "all"),
+      accountsGranted,
+      expiresAt,
+    });
+  }
 }
 
 export function missingPermissions(

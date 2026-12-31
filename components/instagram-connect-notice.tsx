@@ -43,7 +43,7 @@ const MESSAGES: Record<string, { tone: Tone; title: StaticMessageKey; detail: St
     tone: "warning",
     title: "No Instagram account was shared",
     detail:
-      "Start again and choose the business portfolio that owns the Instagram account, then the account itself. It has to be a Business or Creator account.",
+      "Start again and choose the business portfolio that owns the Instagram account, then the account itself. You need full control of that portfolio, and it must not be the one that owns your Meta app. The account has to be a Business or Creator account.",
   },
 };
 
@@ -56,7 +56,7 @@ const LISTS: Record<
     tone: "error",
     title: "Permissions missing",
     detail:
-      "Meta did not grant everything OpenReply needs, so nothing was connected. Start again and leave every permission on. If Meta does not offer them, add these to the login configuration of your Meta app:",
+      "Meta did not grant everything OpenReply needs, so nothing was connected. Start again and leave every permission on. If your Meta app only has Standard Access, choose the Facebook option and log in as a person who has a role on the app and full control of the business portfolio that owns the Instagram account. Check that the login configuration of your Meta app lists these permissions:",
     from: "missing",
   },
   limited: {
