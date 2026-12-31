@@ -294,6 +294,11 @@ Posts are never published twice: a post waiting at Zernio is taken off its sched
 
 Before the first request to Zernio, OpenReply saves which posts it is about to move. If the switch then fails, or the server stops in the middle, the worker reads each of those posts at Zernio and puts back the ones that were taken off. This usually takes 6 to 12 minutes, and longer while Zernio is unreachable. Until then another switch is refused. So keep the worker running, and look at **Posts** after a failed switch.
 
+Two kinds of posts then need you. Both are shown as failed under **Posts**, with the reason, and neither blocks another switch:
+
+- **Held up for more than 30 minutes past its time**, for example because Zernio was down. OpenReply does not send it late by itself. Choose a new time, cancel it, or press **Retry publishing** to send it now. While Zernio is unreachable nobody can tell whether the post is out, so cancelling is refused until Zernio answers.
+- **Same text and media as another post.** Zernio accepts the same content for an account only once in 24 hours. Change the text or media, or retry after 24 hours.
+
 If a switch stops late, Meta may go on sending events for the account. OpenReply ignores them while the account runs through Zernio.
 
 **Switch back to Zernio** on the same account undoes it. Keep the account connected in Zernio for that, and keep Zernio's own automations off. After switching back, Meta still reports button taps, so buttons in DMs already sent keep working. Posts that Zernio still has as drafts are scheduled there again; the others are handed to Zernio as new posts.
@@ -321,6 +326,34 @@ SELECT username, provider, "personIdsMatch" FROM "SocialAccount" WHERE "zernioAc
 
   Two rows with the same person: the IDs match. Two rows with different people for your one tap: they do not. One row: only one side reports such taps, so nothing can be answered twice.
 - `false`: the IDs differ. OpenReply then ignores what the previous connection reports. If a button in a DM from before the switch no longer answers, the person has to comment or write the keyword again.
+
+#### Go back to an OpenReply version without Unified Login
+
+The older version cannot use the new login and cannot put posts back. Follow the order:
+
+1. Tell everyone not to start a switch or connect an account until you are done.
+2. Press **Switch back to Zernio** on every account you switched.
+3. An account that used the original Instagram login before can be kept without Zernio. If that login's settings (`INSTAGRAM_APP_ID` and `INSTAGRAM_APP_SECRET`) are still on the server, open `/api/instagram/connect?login=instagram` and connect it again now, before you deploy the older version. An account that was only ever connected through Unified Login stops working on the older version. Do not disconnect it if you want to keep its history.
+4. Wait until this returns 0. The older version would leave these posts as drafts in Zernio:
+
+   ```sql
+   SELECT count(*) FROM "ScheduledPostTarget"
+   WHERE "switchStartedAt" IS NOT NULL AND status <> 'CANCELLED';
+   ```
+
+   If it stays above 0, open the post under **Posts**. Cancel it if you no longer need it.
+5. Wait until this returns 0. The older version refuses to start the campaign of a post that was published through Meta once its account is on Zernio:
+
+   ```sql
+   SELECT count(*) FROM "ScheduledPostTarget"
+   WHERE status = 'PUBLISHED' AND "campaignStatus" IN ('PENDING', 'ACTIVATING', 'RETRY_PENDING');
+   ```
+
+   A campaign with the status failed has to be retried on its post now, or created by hand later.
+6. If you replaced `FACEBOOK_APP_SECRET` for the new Meta app, put the old value back.
+7. Deploy the older version of web, worker and cron together. Leave the database as it is: the new columns are empty or ignored.
+
+A migration needs each table for itself for a moment. Do not run it during a backup or a long query.
 
 ## The Threads app
 
