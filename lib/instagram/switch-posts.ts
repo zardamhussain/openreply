@@ -27,7 +27,7 @@ export type SwitchPlan = {
   local: Target[];
   /** On Zernio's schedule: they have to be taken back first. */
   atZernio: Target[];
-  /** Being published, or due in a few minutes: the switch has to wait. */
+  /** Being published, due in a few minutes, or not settled after an earlier switch. */
   busy: Target[];
   /** Content the other connection cannot publish. */
   unsupported: Target[];
@@ -52,7 +52,9 @@ function canPublish(target: Target, provider: "META" | "ZERNIO") {
 export async function planPosts(
   db: Prisma.TransactionClient | typeof prisma,
   accountId: string,
-  to: "META" | "ZERNIO"
+  to: "META" | "ZERNIO",
+  /** When this switch marked its posts. Another switch's posts have to wait. */
+  mark: Date | null = null
 ): Promise<SwitchPlan> {
   const targets = await db.scheduledPostTarget.findMany({
     where: {
@@ -67,7 +69,9 @@ export async function planPosts(
   const now = Date.now();
   for (const target of targets) {
     const leased = target.leaseUntil && target.leaseUntil.getTime() > now;
-    if (leased) plan.busy.push(target);
+    const unsettled =
+      target.switchStartedAt && target.switchStartedAt.getTime() !== mark?.getTime();
+    if (leased || unsettled) plan.busy.push(target);
     else if (target.status === "DRAFT" || target.status === "FAILED") plan.local.push(target);
     else if (target.status === "PUBLICATION_UNKNOWN" && !target.nextAttemptAt)
       plan.unconfirmed.push(target);

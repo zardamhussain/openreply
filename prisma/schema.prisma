@@ -222,6 +222,10 @@ model SocialAccount {
   /// Unified Login only: the business portfolio the token belongs to. Needed
   /// to renew a token that expires.
   metaBusinessId    String?
+  /// When the account last moved between Zernio and Meta.
+  providerChangedAt DateTime?
+  /// Whether Zernio and Meta know people by the same IDs. Null: not known yet.
+  personIdsMatch    Boolean?
   webhookSubscribed Boolean        @default(false)
   connectedAt       DateTime       @default(now())
   updatedAt         DateTime       @updatedAt
@@ -673,6 +677,13 @@ model ScheduledPostTarget {
   lastError             String?
   leaseUntil            DateTime?
   leaseToken            String?
+  /// Set before a switch between Zernio and Meta touches this post at Zernio,
+  /// and cleared once it is known where the post stands. While it is set the
+  /// worker reads the post at Zernio before it does anything else.
+  switchStartedAt       DateTime?
+  /// The draft left at Zernio when the post was moved to Meta. Moving back
+  /// schedules that draft again instead of creating a second post.
+  zernioDraftId         String?
   campaignConfig        Json?
   campaignStatus        ActivationStatus @default(NOT_CONFIGURED)
   campaignId            String?          @unique

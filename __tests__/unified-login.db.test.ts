@@ -2,6 +2,7 @@ import { createHmac } from "node:crypto";
 import { NextRequest } from "next/server";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "@/app/generated/prisma/client";
+import { fakeRedis } from "./helpers/fake-redis";
 import { ALL_UNIFIED_PERMISSIONS, fakeMeta } from "./helpers/fake-meta";
 import { openTestDatabase } from "./helpers/test-database";
 
@@ -26,6 +27,7 @@ vi.mock("@/lib/workspace-access", () => ({
 vi.mock("@/lib/queue/client", () => ({
   MESSAGE_JOB_NAME: "process-message",
   POSTBACK_JOB_NAME: "process-postback",
+  getRedisConnection: () => redis,
   // BullMQ drops a job whose id it already has.
   getDMQueue: () => ({
     add: async (name: string, data: Record<string, unknown>, { jobId }: { jobId: string }) => {
@@ -42,6 +44,7 @@ import { createOAuthState, decryptToken, encryptToken } from "@/lib/meta/oauth";
 
 const url = process.env.TEST_DATABASE_URL;
 const meta = fakeMeta();
+const redis = fakeRedis();
 const BASE = "https://app.example.com";
 
 describe.skipIf(!url)("Unified Login", () => {

@@ -7,37 +7,49 @@ export interface ZernioPost {
   content: string;
   platforms: { platform: string; accountId: string; status: string; platformPostId?: string; platformPostUrl?: string }[];
 }
-type Call = { method: string; path: string; query: Record<string, string>; body: Record<string, unknown> };
+type Call = { method: string; path: string; query: Record<string, string>; body: Record<string, unknown>; key?: string | null };
 
 export function fakeZernioApp() {
   const state = {
     calls: [] as Call[],
     accounts: [] as { _id: string; platform: string; profileId: string; platformUserId: string; username: string; canPost?: boolean }[],
     posts: new Map<string, ZernioPost>(),
+    /** Idempotency key to the post it created. Zernio's docs: it covers drafts too. */
+    keys: new Map<string, string>(),
     webhooks: [] as { _id: string; url: string }[],
     comments: new Map<string, unknown[]>(),
     sends: [] as { path: string; body: Record<string, unknown> }[],
     fail: (() => undefined) as (call: Call) => number | undefined,
     /** Do the work, but lose the answer. */
     lose: (() => false) as (call: Call) => boolean,
+    /**
+     * The process that sent this request stops. It never hears back; "before"
+     * means Zernio did not get the request either.
+     */
+    stop: (() => undefined) as (call: Call) => "before" | "after" | undefined,
+    /** A request met `stop`. */
+    stopped: false,
     /** Answers wait for this. */
     hold: null as Promise<unknown> | null,
     reset() {
       state.calls = [];
       state.accounts = [];
       state.posts.clear();
+      state.keys.clear();
       state.webhooks = [];
       state.comments.clear();
       state.sends = [];
       state.fail = () => undefined;
       state.lose = () => false;
+      state.stop = () => undefined;
+      state.stopped = false;
       state.hold = null;
     },
     scheduled: () => [...state.posts.values()].filter((p) => p.status === "scheduled"),
     /** The clock reached this time. */
     publishDue(now: number) {
-      for (const post of state.scheduled())
-        if (Date.parse(post.scheduledFor ?? "") <= now) {
+      for (const post of state.posts.values())
+        if (post.status === "publishing" || (post.status === "scheduled" && Date.parse(post.scheduledFor ?? "") <= now)) {
           post.status = "published";
           Object.assign(post.platforms[0], {
             status: "published",
@@ -62,8 +74,18 @@ export function fakeZernioApp() {
       if (method === "POST") state.webhooks.push({ _id: `hook-${state.webhooks.length + 1}`, url: String(body.url) });
       return Response.json({ webhook: state.webhooks.at(-1) });
     }
+    if (path === "/posts" && method === "GET")
+      return Response.json({ posts: [...state.posts.values()].filter((p) => p.externalId === query.externalId) });
     if (path === "/posts" && method === "POST") {
+      const known = call.key && state.keys.get(call.key);
+      if (known) return Response.json({ post: state.posts.get(known) });
+      const accountId = (body.platforms as { accountId: string }[])[0].accountId;
+      const twin = [...state.posts.values()].find(
+        (p) => p.status !== "draft" && p.content === String(body.content) && p.platforms[0].accountId === accountId
+      );
+      if (twin) return Response.json({ code: "duplicate_content", existingPostId: twin._id }, { status: 409 });
       const id = `zpost-${state.posts.size + 1}`;
+      if (call.key) state.keys.set(call.key, id);
       state.posts.set(id, {
         _id: id,
         status: body.scheduledFor ? "scheduled" : "publishing",
@@ -78,6 +100,10 @@ export function fakeZernioApp() {
       const post = state.posts.get(decodeURIComponent(path.slice("/posts/".length)));
       if (!post) return Response.json({}, { status: 404 });
       if (method === "PUT" && body.isDraft) post.status = "draft";
+      if (method === "PUT" && body.isDraft === false && post.status === "draft") {
+        post.status = "scheduled";
+        post.scheduledFor = String(body.scheduledFor);
+      }
       return Response.json({ post });
     }
     if (path.startsWith("/inbox/comments/")) {
@@ -104,8 +130,15 @@ export function fakeZernioApp() {
       path: url.pathname.replace("/api/v1", ""),
       query: Object.fromEntries(url.searchParams),
       body: typeof init.body === "string" ? JSON.parse(init.body) : {},
+      key: new Headers(init.headers).get("idempotency-key"),
     };
     state.calls.push(call);
+    const stop = state.stop(call);
+    if (stop) {
+      if (stop === "after") handle(call);
+      state.stopped = true;
+      return new Promise<Response>(() => {});
+    }
     if (state.hold && call.method === "PUT") await state.hold;
     const status = state.fail(call);
     if (status) return Response.json({}, { status });

@@ -42,6 +42,7 @@ import {
   hasInstagramCredentials,
   type InstagramContext,
 } from "@/lib/instagram/provider";
+import { stillUnanswered } from "@/lib/queue/provider-overlap";
 import { matchKeywords } from "@/lib/utils/keyword-matcher";
 import { reserveDMSlot, releaseDMSlot } from "@/lib/utils/rate-limiter";
 import {
@@ -1540,7 +1541,19 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
   }
 }
 
+/** A tap or message that the provider in charge has reported as well. */
+async function answeredElsewhere(job: Job<DmQueueJob>): Promise<boolean> {
+  if (!("otherSide" in job.data) || !job.data.otherSide) return false;
+  const data = job.data;
+  const event =
+    "payload" in data
+      ? { content: data.payload, userId: data.userId, mid: data.mid }
+      : { content: data.messageText, userId: data.senderId, mid: data.messageId };
+  return !(await stillUnanswered(data.accountConnectionId, { ...event, ...job.data.otherSide }));
+}
+
 async function dispatchJob(job: Job<DmQueueJob>): Promise<void> {
+  if (await answeredElsewhere(job)) return;
   if (job.name === POSTBACK_JOB_NAME) {
     return processPostback(job as Job<ProcessPostbackJob>);
   }

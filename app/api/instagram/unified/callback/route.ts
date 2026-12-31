@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db/client";
 import { getBaseUrl } from "@/lib/env";
-import { SwitchError, switchToMeta } from "@/lib/instagram/switch-provider";
+import { alreadyOn, SwitchError, switchToMeta } from "@/lib/instagram/switch-provider";
 import { connectSharedAccounts } from "@/lib/meta/connect-unified";
 import { verifyOAuthState } from "@/lib/meta/oauth";
 import {
@@ -24,14 +24,21 @@ export async function GET(request: NextRequest) {
 
   const state = verifyOAuthState(params.get("state"));
   const switching = state?.switch;
-  const notSwitched = (reason: SwitchReason, names: string[] = []) =>
-    NextResponse.redirect(
+  const notSwitched = async (reason: SwitchReason, names: string[] = []) => {
+    // Another login for the same account may have finished in the meantime.
+    const username =
+      state && switching
+        ? await alreadyOn("META", state.workspaceId, switching.accountId).catch(() => null)
+        : null;
+    if (username) return settings("switched", { to: "meta", username });
+    return NextResponse.redirect(
       `${baseUrl}/settings?${new URLSearchParams([
         ["instagram", "switch_failed"],
         ["reason", reason],
         ...names.map((name) => ["name", name]),
       ])}`
     );
+  };
 
   // Meta reports a cancelled login as `access_denied`, and a login it could
   // not show at all (such as a wrong configuration) as an error code.

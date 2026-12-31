@@ -3,15 +3,17 @@
  * connection. The account keeps its row, so its campaigns, logs, clicks,
  * follower history and the links already sent in DMs stay with it.
  *
- * Everything is checked first. Then one transaction changes the account and
- * its posts, and takes waiting posts off Zernio's schedule as its last step.
- * If any part fails, the transaction is rolled back and posts already taken
- * off are handed to Zernio again.
+ * Everything is checked first. Posts waiting at Zernio are then marked in the
+ * database, before the first request that touches them. One transaction
+ * changes the account and its posts, and takes the marked posts off Zernio's
+ * schedule as its last step. If any part fails, or the process stops, the
+ * transaction is rolled back and the marks remain: the post worker reads each
+ * marked post at Zernio and puts it back (see lib/posts/moved-post.ts).
  */
 import { Prisma } from "@/app/generated/prisma/client";
 import { prisma } from "@/lib/db/client";
 import { getBaseUrl } from "@/lib/env";
-import { unsubscribeInstagramAccount, type MetaCredential } from "@/lib/meta/client";
+import type { MetaCredential } from "@/lib/meta/client";
 import { unifiedAccountData } from "@/lib/meta/connect-unified";
 import { decryptToken } from "@/lib/meta/oauth";
 import {
@@ -20,6 +22,8 @@ import {
   subscribeUnifiedAccount,
   type UnifiedConnection,
 } from "@/lib/meta/unified";
+import { SETTLE_MS } from "@/lib/posts/moved-post";
+import { processPostJob } from "@/lib/posts/worker";
 import { forgetSchedule } from "@/lib/polling/sweep-schedule";
 import {
   cancelRemotePublication,
@@ -36,6 +40,7 @@ import {
   TokenExpiredError,
   type InstagramContext,
 } from "./provider";
+import { samePersonIds } from "./compare-people";
 import { MAX_POSTS_TO_MOVE, planPosts, type SwitchPlan } from "./switch-posts";
 import type { SwitchReason } from "./switch-reasons";
 
@@ -127,56 +132,107 @@ type Move = {
   to: "META" | "ZERNIO";
   movePosts: boolean;
   data: Prisma.SocialAccountUncheckedUpdateInput;
+  /** Runs while no other login or switch can change the account. */
+  prepare?: () => Promise<void>;
 };
 
-async function moveOnce({ accountId, workspaceId, from, to, movePosts, data }: Move) {
-  /** Posts that left Zernio's schedule, in case the rest fails. */
-  const taken: string[] = [];
+/** Lock the account and its open posts, and decide what happens to them. */
+async function lockAndPlan(
+  tx: Prisma.TransactionClient,
+  { accountId, workspaceId, from, to, movePosts }: Move,
+  mark: Date | null
+) {
+  // Posts, then targets, then the account: the order the post worker and
+  // saving a post use, so neither can deadlock with this.
+  const targets = Object.values(await planPosts(tx, accountId, to)).flat();
+  const postIds = [...new Set(targets.map((t) => t.postId))].sort();
+  if (postIds.length) {
+    await tx.$queryRaw`SELECT id FROM "ScheduledPost" WHERE id IN (${Prisma.join(postIds)}) ORDER BY id FOR UPDATE`;
+    await tx.$queryRaw`SELECT id FROM "ScheduledPostTarget" WHERE "socialAccountId" = ${accountId} AND "postId" IN (${Prisma.join(postIds)}) ORDER BY id FOR UPDATE`;
+  }
+  // Not FOR UPDATE: that would hold up the logs of DMs being sent now.
+  const [account] = await tx.$queryRaw<{ provider: string }[]>`
+    SELECT provider::text AS provider FROM "SocialAccount"
+    WHERE id = ${accountId} AND "workspaceId" = ${workspaceId}
+    FOR NO KEY UPDATE`;
+  if (account?.provider !== from) throw new SwitchError("changed");
+
+  // Saving a post waits for the account from here on, so this is final.
+  const plan = await planPosts(tx, accountId, to, mark);
+  const locked = new Set(targets.map((t) => t.id));
+  if (Object.values(plan).flat().some((t) => !locked.has(t.id))) throw new PlanChanged();
+  refuse(plan, movePosts);
+  return plan;
+}
+
+/**
+ * Save which posts are about to be taken off Zernio's schedule, before the
+ * first request does so. Null when there are none.
+ */
+async function markPosts(options: Move) {
+  return prisma.$transaction(async (tx) => {
+    const { atZernio } = await lockAndPlan(tx, options, null);
+    if (!atZernio.length) return null;
+    const mark = new Date();
+    await tx.scheduledPostTarget.updateMany({
+      where: { id: { in: atZernio.map((t) => t.id) } },
+      data: { switchStartedAt: mark, nextAttemptAt: new Date(mark.getTime() + SETTLE_MS) },
+    });
+    return mark;
+  }, { timeout: 30_000 });
+}
+
+/** Posts that never left OpenReply go where the account goes. */
+async function moveLocalPosts(tx: Prisma.TransactionClient, to: Move["to"], targets: SwitchPlan["local"]) {
+  const now = new Date();
+  for (const target of targets) {
+    const waiting = to === "ZERNIO" && target.status === "SCHEDULED";
+    await tx.scheduledPostTarget.update({
+      where: { id: target.id },
+      data: {
+        provider: to,
+        // The worker hands these to Zernio, and keeps at it until Zernio has them.
+        ...(waiting ? { switchStartedAt: now } : {}),
+        // Zernio still has this one as a draft: the worker reads it there first.
+        ...(waiting && target.zernioDraftId
+          ? { status: "PUBLISHING", providerPostId: target.zernioDraftId, attempts: 0, nextAttemptAt: now }
+          : {}),
+      },
+    });
+  }
+}
+
+async function moveOnce(options: Move) {
+  const { accountId, workspaceId, to, data, prepare } = options;
+  const mark = to === "META" ? await markPosts(options) : null;
+  /** Posts Zernio was asked about. The others certainly did not change there. */
+  const asked: string[] = [];
   try {
     await prisma.$transaction(
       async (tx) => {
-        // Posts, then targets, then the account: the order the post worker and
-        // saving a post use, so neither can deadlock with this.
-        const open = await planPosts(tx, accountId, to);
-        const targets = Object.values(open).flat();
-        const postIds = [...new Set(targets.map((t) => t.postId))].sort();
-        if (postIds.length) {
-          await tx.$queryRaw`SELECT id FROM "ScheduledPost" WHERE id IN (${Prisma.join(postIds)}) ORDER BY id FOR UPDATE`;
-          await tx.$queryRaw`SELECT id FROM "ScheduledPostTarget" WHERE "socialAccountId" = ${accountId} AND "postId" IN (${Prisma.join(postIds)}) ORDER BY id FOR UPDATE`;
-        }
-        // Not FOR UPDATE: that would hold up the logs of DMs being sent now.
-        const [account] = await tx.$queryRaw<{ provider: string }[]>`
-          SELECT provider::text AS provider FROM "SocialAccount"
-          WHERE id = ${accountId} AND "workspaceId" = ${workspaceId}
-          FOR NO KEY UPDATE`;
-        if (account?.provider !== from) throw new SwitchError("changed");
-
-        // Saving a post waits for the account from here on, so this is final.
-        const plan = await planPosts(tx, accountId, to);
-        const locked = new Set(targets.map((t) => t.id));
-        if (Object.values(plan).flat().some((t) => !locked.has(t.id))) throw new PlanChanged();
-        refuse(plan, movePosts);
+        const plan = await lockAndPlan(tx, options, mark);
+        if (plan.atZernio.some((t) => !t.switchStartedAt)) throw new PlanChanged();
+        await prepare?.();
 
         await tx.socialAccount.update({ where: { id: accountId }, data });
-        await tx.scheduledPostTarget.updateMany({
-          where: { id: { in: plan.local.map((t) => t.id) } },
-          data: { provider: to },
-        });
-        await tx.scheduledPostTarget.updateMany({
-          where: { id: { in: plan.atZernio.map((t) => t.id) } },
-          data: {
-            provider: to,
-            status: "SCHEDULED",
-            providerPostId: null,
-            containerId: null,
-            providerState: Prisma.DbNull,
-            publicationGeneration: { increment: 1 },
-            attempts: 0,
-            nextAttemptAt: null,
-            lastError: null,
-            lastErrorCode: null,
-          },
-        });
+        await moveLocalPosts(tx, to, plan.local);
+        for (const target of plan.atZernio)
+          await tx.scheduledPostTarget.update({
+            where: { id: target.id },
+            data: {
+              provider: to,
+              status: "SCHEDULED",
+              providerPostId: null,
+              zernioDraftId: target.providerPostId,
+              switchStartedAt: null,
+              containerId: null,
+              providerState: Prisma.DbNull,
+              attempts: 0,
+              nextAttemptAt: null,
+              lastError: null,
+              lastErrorCode: null,
+            },
+          });
         // Only a cache. Conversations have other IDs on the other connection.
         await tx.providerSnapshot.deleteMany({ where: { socialAccountId: accountId } });
         await tx.operationalEvent.create({
@@ -188,65 +244,72 @@ async function moveOnce({ accountId, workspaceId, from, to, movePosts, data }: M
               socialAccountId: accountId,
               movedPosts: plan.atZernio.map((t) => t.postId),
               unconfirmedPosts: plan.unconfirmed.map((t) => t.postId),
+              personIds:
+                data.personIdsMatch === undefined ? "not compared" : data.personIdsMatch ? "same" : "different",
             },
           },
         });
 
-        if (!plan.atZernio.length) return;
         // `account` still points at Zernio in this copy.
         const zernioAccount = await prisma.socialAccount.findUniqueOrThrow({ where: { id: accountId } });
         for (const target of plan.atZernio) {
-          const take = () => cancelRemotePublication(zernioAccount, target.providerPostId!);
+          const take = async () => {
+            // Fails once the transaction has timed out or lost its connection,
+            // so nothing is taken off after the worker may have looked.
+            await tx.$queryRaw`SELECT 1`;
+            asked.push(target.id);
+            await cancelRemotePublication(zernioAccount, target.providerPostId!);
+          };
           try {
             // Asking again is safe, and settles a first answer that was lost.
             await take().catch(take);
           } catch {
             throw new SwitchError("zernio_schedule");
           }
-          taken.push(target.id);
         }
+        // Last, because until now the other provider was still in charge.
+        await tx.socialAccount.update({ where: { id: accountId }, data: { providerChangedAt: new Date() } });
       },
       { maxWait: 10_000, timeout: 180_000 }
     );
   } catch (error) {
-    if (taken.length) await handBack(workspaceId, taken);
+    if (mark) await putBack(accountId, mark, asked);
     throw error;
   }
 }
 
+/** Leave the rest to the worker after this long. Someone is waiting. */
+const PUT_BACK_MS = 20_000;
+
 /**
- * The switch failed after some posts left Zernio's schedule. Zernio keeps them
- * as drafts, so they are handed over again as new posts.
+ * The switch failed. Posts Zernio was not asked about are as they were. The
+ * others go through the worker's check at once. If this does not finish, the
+ * marks are still there and the worker does it.
  */
-async function handBack(workspaceId: string, targetIds: string[]) {
-  const restore = () =>
-    prisma.$transaction([
-      prisma.scheduledPostTarget.updateMany({
-        where: { id: { in: targetIds }, provider: "ZERNIO", status: "PUBLISHING" },
-        data: {
-          status: "SCHEDULED",
-          providerPostId: null,
-          containerId: null,
-          providerState: Prisma.DbNull,
-          publicationGeneration: { increment: 1 },
-          attempts: 0,
-          nextAttemptAt: null,
-        },
-      }),
-      prisma.operationalEvent.create({
-        data: {
-          workspaceId,
-          source: "SYSTEM",
-          level: "WARNING",
-          message: "Posts handed to Zernio again after a failed switch",
-          payload: { targetIds },
-        },
-      }),
-    ]);
+async function putBack(accountId: string, mark: Date, asked: string[]) {
+  const until = Date.now() + PUT_BACK_MS;
   try {
-    await restore().catch(restore);
+    const marked = await prisma.scheduledPostTarget.findMany({
+      where: { socialAccountId: accountId, switchStartedAt: mark },
+      include: { post: { select: { revision: true, scheduledAt: true } } },
+    });
+    for (const target of marked) {
+      const touched = asked.includes(target.id);
+      const { count } = await prisma.scheduledPostTarget.updateMany({
+        where: { id: target.id, switchStartedAt: mark, leaseToken: null },
+        data: touched
+          ? { nextAttemptAt: new Date() }
+          : { switchStartedAt: null, nextAttemptAt: target.post.scheduledAt },
+      });
+      if (count && touched && Date.now() < until)
+        await processPostJob("publish", {
+          targetId: target.id,
+          postId: target.postId,
+          revision: target.post.revision,
+        });
+    }
   } catch {
-    console.error("[Switch] Posts taken off Zernio's schedule need rescheduling:", targetIds.join(", "));
+    console.error("[Switch] The post worker will put back the posts of account", accountId);
   }
 }
 
@@ -269,6 +332,32 @@ function findAccount(workspaceId: string, accountId: string) {
   return prisma.socialAccount.findFirst({
     where: { id: accountId, workspaceId, platform: "INSTAGRAM" },
   });
+}
+
+/**
+ * The account's name if it already runs through this provider. Two logins, or
+ * two clicks, can overlap: the later one then has nothing left to do, whatever
+ * it stopped at, and must not report that the account was not switched. A
+ * switch that is still running is waited for.
+ */
+export async function alreadyOn(provider: "META" | "ZERNIO", workspaceId: string, accountId: string) {
+  for (let last = false; ; last = true) {
+    const account = await prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "SocialAccount" WHERE id = ${accountId} FOR SHARE`;
+        return tx.socialAccount.findFirst({ where: { id: accountId, workspaceId } });
+      },
+      { timeout: 190_000 }
+    );
+    if (account?.provider === provider) return account.username;
+    if (last || !account) return null;
+    // Between saving its marks and locking the account, a switch holds no lock.
+    const starting = await prisma.scheduledPostTarget.count({
+      where: { socialAccountId: accountId, switchStartedAt: { gt: new Date(Date.now() - 5_000) } },
+    });
+    if (!starting) return null;
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+  }
 }
 
 /** Finish a login at Meta that was started to move this account off Zernio. */
@@ -307,29 +396,34 @@ export async function switchToMeta({
   if ((await messagesAllowed(credential)) === false) throw new SwitchError("messages_off");
   await checkHistory(context, accountId);
   refuse(await planPosts(prisma, accountId, "META"), movePosts);
+  const personIdsMatch = await createInstagramContext(account)
+    .then((zernio) => samePersonIds(account.platformUserId, zernio, context))
+    .catch(() => null);
 
-  try {
-    await subscribeUnifiedAccount(shared.id, connection.accessToken);
-  } catch {
-    throw new SwitchError("subscribe");
-  }
-  try {
-    await move({
-      accountId,
-      workspaceId,
-      from: "ZERNIO",
-      to: "META",
-      movePosts,
-      // The Zernio IDs stay: they are the way back, and let taps on buttons
-      // in DMs that Zernio sent still be recognised.
-      data: { ...unifiedAccountData(connection, shared), webhookSubscribed: true },
-    });
-  } catch (error) {
-    // An account that was on Meta before was already subscribed.
-    if (!account.metaLogin)
-      await unsubscribeInstagramAccount(shared.id, credential).catch(() => {});
-    throw error;
-  }
+  await move({
+    accountId,
+    workspaceId,
+    from: "ZERNIO",
+    to: "META",
+    movePosts,
+    // Never taken back if the switch then fails. Another login may have moved
+    // the account and need it, and events for an account that is not on Meta
+    // are ignored.
+    prepare: async () => {
+      try {
+        await subscribeUnifiedAccount(shared.id, connection.accessToken);
+      } catch {
+        throw new SwitchError("subscribe");
+      }
+    },
+    // The Zernio IDs stay: they are the way back, and let taps on buttons
+    // in DMs that Zernio sent still be recognised.
+    data: {
+      ...unifiedAccountData(connection, shared),
+      webhookSubscribed: true,
+      ...(personIdsMatch === null ? {} : { personIdsMatch }),
+    },
+  });
   return account.username;
 }
 
@@ -386,6 +480,9 @@ export async function switchToZernio({ workspaceId, accountId }: { workspaceId: 
     throw new SwitchError(error instanceof PublicationRejectedError ? "zernio_health" : "zernio_unreachable");
   }
 
+  const personIdsMatch = await Promise.all([createInstagramContext(target), createInstagramContext(account)])
+    .then(([zernio, meta]) => samePersonIds(account.platformUserId, zernio, meta))
+    .catch(() => null);
   await move({
     accountId,
     workspaceId,
@@ -403,6 +500,7 @@ export async function switchToZernio({ workspaceId, accountId }: { workspaceId: 
       tokenExpiresAt: null,
       publishingGranted: null,
       metaBusinessId: null,
+      ...(personIdsMatch === null ? {} : { personIdsMatch }),
       // `metaLogin` stays, so taps on buttons in DMs sent through Meta are
       // still recognised. The subscription at Meta stays for the same reason.
     },

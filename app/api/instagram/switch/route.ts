@@ -3,7 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db/client";
 import { getBaseUrl, getMissingUnifiedLoginEnv } from "@/lib/env";
 import { describePost, MAX_POSTS_TO_MOVE, planPosts } from "@/lib/instagram/switch-posts";
-import { SwitchError, switchToZernio } from "@/lib/instagram/switch-provider";
+import { alreadyOn, SwitchError, switchToZernio } from "@/lib/instagram/switch-provider";
 import { createOAuthState } from "@/lib/meta/oauth";
 import { getUnifiedAuthorizationUrl, unifiedRedirectUri } from "@/lib/meta/unified";
 import { ConnectionError, readBody, withZernioManagement } from "@/lib/zernio/route-handler";
@@ -67,6 +67,8 @@ export const POST = withZernioManagement(async ({ workspaceId, userId }, request
     const username = await switchToZernio({ workspaceId, accountId: account.id });
     return NextResponse.json({ success: true, data: { username } });
   } catch (error) {
+    const done = await alreadyOn("ZERNIO", workspaceId, account.id).catch(() => null);
+    if (done) return NextResponse.json({ success: true, data: { username: done } });
     const reason = error instanceof SwitchError ? error.reason : "unexpected";
     if (reason === "unexpected")
       console.error("[Switch] Back to Zernio failed:", error instanceof Error ? error.message : "Unknown error");

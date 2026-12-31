@@ -1,7 +1,7 @@
 import { prisma } from '@/lib/db/client';
 import { getDMQueue, MESSAGE_JOB_NAME, POSTBACK_JOB_NAME } from '@/lib/queue/client';
 import { parseCommentEvents, parseMessageEvents, parsePostbackEvents, parseReadEvents } from '@/lib/meta/webhook';
-import { reportedByOther } from '@/lib/queue/provider-overlap';
+import { OTHER_SIDE_DELAY_MS, sentBeforeSwitch, takeEvent } from '@/lib/queue/provider-overlap';
 import { applyWebhookToInbox } from '@/lib/provider-data/inbox';
 import { Prisma, AccountProvider } from '@/app/generated/prisma/client';
 
@@ -24,7 +24,8 @@ export async function processInstagramWebhook({ payload: incoming, provider, wor
       ],
       ...(workspaceId ? { workspaceId } : {}),
     },
-    select: { id: true, platformUserId: true, workspaceId: true, provider: true, zernioAccountId: true },
+    select: { id: true, platformUserId: true, workspaceId: true, provider: true, zernioAccountId: true,
+      metaLogin: true, personIdsMatch: true, providerChangedAt: true },
   });
   const accountMap = new Map(accounts.map(a => [a.platformUserId, a]));
   const payload = { ...incoming, entry: incoming.entry.flatMap((entry) => {
@@ -32,20 +33,33 @@ export async function processInstagramWebhook({ payload: incoming, provider, wor
     if (!account) return [];
     if (account.provider === provider) return [entry];
     // Moved away from this provider. The DMs it sent are still in people's
-    // inboxes, so a tap on one of their buttons counts. Nothing else does.
-    const messaging = entry.messaging?.filter(event => event.postback);
+    // inboxes, so a tap on one of their buttons counts. So does a message from
+    // just before the switch: the provider now in charge may have reported it
+    // too early. If the two know people by different IDs, neither can be
+    // answered from here.
+    if (account.personIdsMatch === false) return [];
+    const messaging = entry.messaging?.filter(event =>
+      event.postback || (event.message && sentBeforeSwitch(event.timestamp, account.providerChangedAt)));
     return messaging?.length ? [{ id: entry.id, time: entry.time, messaging }] : [];
   }) };
   if (!payload.entry.length) return;
-  /** Whether the other provider already reported this message or tap. */
-  const isRepeat = async (
-    event: { instagramAccountId: string; userId: string; sentAt?: number }, content: string,
+  /**
+   * How to queue a message or tap that could be reported twice, or null if it
+   * was. One from the provider not in charge waits first, and the worker then
+   * checks whether it still needs an answer.
+   */
+  const takeOnce = async (
+    event: { instagramAccountId: string; userId: string; sentAt?: number; mid?: string }, content: string,
   ) => {
     const account = accountMap.get(event.instagramAccountId);
-    // Only an account that Zernio knows can hear from both.
-    return Boolean(account?.zernioAccountId) && reportedByOther({
-      accountId: account!.id, userId: event.userId, content, source: provider, at: event.sentAt ?? Date.now(),
-    });
+    if (!account) return null;
+    const at = event.sentAt ?? Date.now();
+    if (account.provider !== provider)
+      return { data: { otherSide: { source: provider, at } }, options: { delay: OTHER_SIDE_DELAY_MS } };
+    const once = { data: {}, options: {} };
+    if (!account.zernioAccountId && !account.metaLogin) return once;
+    return (await takeEvent(account, { content, userId: event.userId, source: provider, at, mid: event.mid }))
+      ? once : null;
   };
   const webhookEvent = await prisma.webhookEvent.create({
     data: {
@@ -101,7 +115,8 @@ export async function processInstagramWebhook({ payload: incoming, provider, wor
     );
 
     for (const event of postbackEvents) {
-      if (await isRepeat(event, event.payload)) continue;
+      const once = await takeOnce(event, event.payload);
+      if (!once) continue;
       await queue.add(
         POSTBACK_JOB_NAME,
         {
@@ -111,8 +126,10 @@ export async function processInstagramWebhook({ payload: incoming, provider, wor
           userId: event.userId,
           payload: event.payload,
           mid: event.mid,
+          ...once.data,
         },
         {
+          ...once.options,
           // BullMQ forbids ":" in custom job ids, and the payload is
           // "reveal:<id>", so build with underscores and strip any colons.
           jobId: `postback_${event.instagramAccountId}_${event.userId}_${(
@@ -129,7 +146,8 @@ export async function processInstagramWebhook({ payload: incoming, provider, wor
 
     for (const event of messageEvents) {
       const account = accountMap.get(event.instagramAccountId);
-      if (!account || (await isRepeat({ ...event, userId: event.senderId }, event.messageText))) continue;
+      const once = await takeOnce({ ...event, userId: event.senderId, mid: event.messageId }, event.messageText);
+      if (!account || !once) continue;
 
       await queue.add(
         MESSAGE_JOB_NAME,
@@ -140,8 +158,10 @@ export async function processInstagramWebhook({ payload: incoming, provider, wor
           messageId: event.messageId,
           messageText: event.messageText,
           senderId: event.senderId,
+          ...once.data,
         },
         {
+          ...once.options,
           // Message ids can contain characters BullMQ rejects in a job id (":"
           // in particular). base64url encodes into exactly the allowed alphabet
           // and stays injective — substituting invalid characters would let two

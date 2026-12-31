@@ -580,3 +580,72 @@ export async function cancelRemotePublication(
   if (result.post?._id !== remotePostId || result.post.status !== "draft")
     throw new Error("Zernio has not confirmed removal from its schedule.");
 }
+
+/** Where a post stands at Zernio, read before a switch hands it back. */
+export async function readRemoteSchedule(
+  account: ProviderAccount & { platform: PublicationPlatform },
+  remotePostId: string,
+): Promise<{
+  state: "draft" | "scheduled" | "gone" | "other";
+  /** The post belongs to the account as it is connected now. */
+  ours: boolean;
+}> {
+  const ctx = await zernio({ account, platform: account.platform });
+  try {
+    const { post } = await zernioRequest<{ post: RemotePost }>({
+      apiKey: ctx.apiKey,
+      path: "/posts/" + encodeURIComponent(remotePostId),
+    });
+    if (post?._id !== remotePostId)
+      throw new Error("Zernio returned a different post.");
+    return {
+      state:
+        post.status === "draft" || post.status === "scheduled"
+          ? post.status
+          : "other",
+      ours: post.platforms.length === 1 && !!matchingTarget(post, ctx),
+    };
+  } catch (error) {
+    if (error instanceof ZernioApiError && error.code === 404)
+      return { state: "gone", ours: false };
+    throw error;
+  }
+}
+
+/**
+ * Put a draft back on Zernio's schedule. It stays one post there, so this can
+ * be repeated without publishing twice. A time that has passed is published at
+ * Zernio's next run. False means Zernio refused and the post is still a draft.
+ */
+export async function restoreRemoteSchedule(
+  account: ProviderAccount & { platform: PublicationPlatform },
+  remotePostId: string,
+  scheduledAt: Date,
+): Promise<boolean> {
+  const ctx = await zernio({ account, platform: account.platform });
+  try {
+    const { post } = await zernioRequest<{ post: RemotePost }>({
+      apiKey: ctx.apiKey,
+      path: "/posts/" + encodeURIComponent(remotePostId),
+      method: "PUT",
+      body: { isDraft: false, scheduledFor: scheduledAt.toISOString() },
+    });
+    if (post?._id !== remotePostId)
+      throw new Error("Zernio returned a different post.");
+    return post.status !== "draft";
+  } catch (error) {
+    if (error instanceof ZernioApiError && [400, 404, 409, 422].includes(error.code))
+      return false;
+    throw error;
+  }
+}
+
+/** True only when Zernio answers that it has no post for this operation. */
+export async function isMissingAtZernio(input: PublicationInput) {
+  const ctx = await zernio(input);
+  const { posts } = await zernioRequest<{ posts: RemotePost[] }>({
+    apiKey: ctx.apiKey,
+    path: "/posts?externalId=" + encodeURIComponent(input.operationId),
+  });
+  return Array.isArray(posts) && posts.length === 0;
+}

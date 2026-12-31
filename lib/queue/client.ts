@@ -40,8 +40,16 @@ export interface ProcessCommentJob {
   source?: CommentSource;
 }
 
+/**
+ * On an event reported by the provider that the account was moved away from:
+ * the worker first checks that the one in charge did not report it as well.
+ */
+export interface FromOtherSide {
+  otherSide?: { source: "META" | "ZERNIO"; at: number };
+}
+
 // Delivered when a user taps an opening DM's button — carries the reveal target.
-export interface ProcessPostbackJob {
+export interface ProcessPostbackJob extends FromOtherSide {
   conversationId?: string;
   accountConnectionId?: string;
   instagramAccountId: string;
@@ -89,7 +97,7 @@ export interface ProcessFollowUpJob {
 
 // An inbound DM from a user. Campaigns with `dmTriggerEnabled` whose keywords
 // match the text reply to the sender.
-export interface ProcessMessageJob {
+export interface ProcessMessageJob extends FromOtherSide {
   conversationId?: string;
   accountConnectionId?: string;
   instagramAccountId: string;

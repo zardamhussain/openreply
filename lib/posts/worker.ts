@@ -6,6 +6,7 @@ import type {
   ScheduledPostTarget,
 } from "@/app/generated/prisma/client";
 import { getRedisConnection } from "@/lib/queue/client";
+import { settleMovedPost } from "./moved-post";
 import { activatePublishedTarget, recoverPublishedComments } from "./activate";
 import {
   getPostQueue,
@@ -19,6 +20,7 @@ import {
   checkPreparation,
   publishPrepared,
   verifyPublication,
+  isMissingAtZernio,
   resolveUnknownPublication,
   PublicationCancelledError,
   PublicationRejectedError,
@@ -29,6 +31,8 @@ import {
 const leaseMs = 5 * 60_000;
 const retryLimit = 8;
 const pollMs = 30_000;
+// About 10 minutes: a post that a switch was moving is kept close to its time.
+const movedBackoffLimit = 7;
 const after = (ms: number) => new Date(Date.now() + ms);
 const release = { leaseToken: null, leaseUntil: null };
 function backoff(attempt: number) {
@@ -98,6 +102,10 @@ async function claim(job: PostJob, task: PostTask) {
       (target.leaseUntil && target.leaseUntil.getTime() > Date.now())
     )
       return null;
+    // Interrupted while it was moved between Zernio and Meta. Where it stands
+    // has to be read at Zernio first, so its status stays as it is.
+    const moved =
+      task === "publish" && !!target.switchStartedAt && !!target.providerPostId;
     const verifyOnly =
       target.status === "PUBLISHING" ||
       target.status === "PUBLICATION_UNKNOWN" ||
@@ -106,7 +114,7 @@ async function claim(job: PostJob, task: PostTask) {
       leaseToken: token,
       leaseUntil: after(leaseMs),
     };
-    if (task === "publish")
+    if (task === "publish" && !moved)
       Object.assign(data, {
         status: verifyOnly ? "PUBLISHING" : "PREPARING",
         lastAttemptAt: new Date(),
@@ -117,7 +125,7 @@ async function claim(job: PostJob, task: PostTask) {
         campaignAttempts: { increment: 1 },
       });
     await tx.scheduledPostTarget.update({ where: { id: target.id }, data });
-    if (task !== "recover")
+    if (task !== "recover" && !moved)
       await tx.operationalEvent.create({
         data: {
           source: "WORKER",
@@ -135,14 +143,14 @@ async function claim(job: PostJob, task: PostTask) {
           },
         },
       });
-    return { target, token, verifyOnly };
+    return { target, token, verifyOnly, moved };
   });
 }
 
 export async function processPostJob(task: PostTask, job: PostJob) {
   const claimResult = await claim(job, task);
   if (!claimResult) return;
-  const { target, token, verifyOnly } = claimResult;
+  const { target, token, verifyOnly, moved } = claimResult;
   const where = { id: job.targetId, leaseToken: token };
   // An expired owner must never advance to an external write after another worker took over.
   const update = async (
@@ -170,6 +178,12 @@ export async function processPostJob(task: PostTask, job: PostJob) {
         });
       return result.count > 0;
     });
+  if (moved) {
+    await settleMovedPost({ target, update, retryAt: backoff(Math.min(target.attempts, movedBackoffLimit)) });
+    return;
+  }
+  /** Handed to Zernio by a switch, and Zernio has not confirmed it yet. */
+  const handingOver = !!target.switchStartedAt && target.provider === "ZERNIO";
   let fenced = verifyOnly;
   let remoteId = target.providerPostId;
   let submitting = false;
@@ -196,6 +210,7 @@ export async function processPostJob(task: PostTask, job: PostJob) {
         {
           ...release,
           status: fenced ? "PUBLICATION_UNKNOWN" : "FAILED",
+          switchStartedAt: null,
           lastErrorCode: "ACCOUNT_CHANGED",
           lastError:
             "The connected account changed. Check the original account before retrying.",
@@ -276,12 +291,26 @@ export async function processPostJob(task: PostTask, job: PostJob) {
       submitting = true;
       remoteId = (await publishPrepared(input, container)).remotePostId;
       submitting = false;
-      if (!(await update({ providerPostId: remoteId, attempts: 0 }))) return;
+      if (!(await update({ providerPostId: remoteId, attempts: 0, switchStartedAt: null }))) return;
     } else if (!remoteId) {
       remoteId =
         (await resolveUnknownPublication(input, target.containerId ?? ""))
           ?.remotePostId ?? null;
-      if (remoteId && !(await update({ providerPostId: remoteId }))) return;
+      if (remoteId && !(await update({ providerPostId: remoteId, switchStartedAt: null }))) return;
+    }
+    if (!remoteId && handingOver && (await isMissingAtZernio(input))) {
+      // Zernio never got it. The operation ID stays the same, so if an earlier
+      // request is still on its way, Zernio returns that post, not a second.
+      await update(
+        {
+          ...release,
+          status: "RETRY_PENDING",
+          attempts: attempt,
+          nextAttemptAt: after(5_000),
+        },
+        "Post handed to Zernio again",
+      );
+      return;
     }
     if (!remoteId) {
       await update(
@@ -291,7 +320,7 @@ export async function processPostJob(task: PostTask, job: PostJob) {
           lastError:
             "Publication could not be confirmed. Check the connected account.",
           attempts: attempt,
-          nextAttemptAt: attempt < retryLimit ? backoff(attempt) : null,
+          nextAttemptAt: attempt < retryLimit || handingOver ? backoff(attempt) : null,
         },
         "Publication outcome unknown",
       );
@@ -359,7 +388,7 @@ export async function processPostJob(task: PostTask, job: PostJob) {
       (error instanceof PublicationRejectedError && (!fenced || submitting));
     if (submitting && error instanceof PublicationRateLimitError)
       fenced = false;
-    const retryAt = backoff(attempt);
+    const retryAt = backoff(handingOver ? Math.min(attempt, movedBackoffLimit) : attempt);
     const retryDelay =
       error instanceof Error && "retryAfterMs" in error
         ? error.retryAfterMs
@@ -367,7 +396,8 @@ export async function processPostJob(task: PostTask, job: PostJob) {
     if (typeof retryDelay === "number" && Number.isFinite(retryDelay)) {
       retryAt.setTime(Math.max(retryAt.getTime(), Date.now() + retryDelay));
     }
-    const exhausted = attempt >= retryLimit;
+    // A post that a switch moved is not given up while Zernio is unreachable.
+    const exhausted = attempt >= retryLimit && !handingOver;
     const status = cancelled
       ? "CANCELLED"
       : rejected
@@ -384,6 +414,7 @@ export async function processPostJob(task: PostTask, job: PostJob) {
         attempts: attempt,
         ...(remoteId ? { providerPostId: remoteId } : {}),
         lastErrorCode: status,
+        ...(cancelled || rejected ? { switchStartedAt: null } : {}),
         nextAttemptAt: cancelled || rejected || exhausted ? null : retryAt,
         lastError: cancelled
           ? "The provider cancelled the post."
