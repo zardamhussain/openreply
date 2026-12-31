@@ -9,7 +9,7 @@ import {
 } from "@/lib/meta/client";
 import { decryptToken } from "@/lib/meta/oauth";
 import { createZernioContext } from "@/lib/zernio/context";
-import { zernioRequest, ZernioApiError } from "@/lib/zernio/client";
+import { zernioRequest, ZernioApiError, ZernioDuplicateError } from "@/lib/zernio/client";
 import {
   publicMediaUrl,
   supportsAiLabel,
@@ -41,6 +41,10 @@ export type PublicationInput = Connection & {
   };
 };
 export class PublicationRejectedError extends Error {}
+/** The provider has the same content already, so this post was not accepted. */
+export class PublicationDuplicateError extends PublicationRejectedError {}
+/** The provider did not answer, so nothing is known about the post. */
+export class RemoteUnreachableError extends Error {}
 export class PublicationFailedError extends PublicationRejectedError {}
 export class PublicationCancelledError extends Error {}
 export class PublicationTransientError extends Error {
@@ -372,7 +376,15 @@ export async function publishPrepared(
           ? { scheduledFor: input.scheduledAt.toISOString() }
           : { publishNow: true }),
       },
-    }).catch((error) => {
+    }).catch(async (error) => {
+      if (error instanceof ZernioDuplicateError) {
+        // An earlier request for this same post may be what Zernio already has.
+        const own = await resolveUnknownPublication(input, input.operationId);
+        if (own) return { postId: own.remotePostId, post: undefined };
+        throw new PublicationDuplicateError(
+          "Zernio did not accept this post, because the same text and media are already scheduled for this account or were posted to it within the last 24 hours. Change the text or media, or retry after 24 hours.",
+        );
+      }
       if (error instanceof RateLimitError)
         throw new PublicationRateLimitError(
           "Zernio rate limit reached.",
@@ -553,6 +565,10 @@ export async function cancelRemotePublication(
   const { post } = await zernioRequest<{ post: RemotePost }>({
     apiKey: ctx.apiKey,
     path,
+  }).catch((error) => {
+    if (error instanceof RateLimitError || (error instanceof ZernioApiError && error.code >= 500))
+      throw new RemoteUnreachableError("Zernio did not answer.");
+    throw error;
   });
   if (
     post._id !== remotePostId ||
@@ -615,7 +631,8 @@ export async function readRemoteSchedule(
 /**
  * Put a draft back on Zernio's schedule. It stays one post there, so this can
  * be repeated without publishing twice. A time that has passed is published at
- * Zernio's next run. False means Zernio refused and the post is still a draft.
+ * Zernio's next run. False means Zernio refused. That does not say where the
+ * post stands: an earlier request may have scheduled or published it already.
  */
 export async function restoreRemoteSchedule(
   account: ProviderAccount & { platform: PublicationPlatform },

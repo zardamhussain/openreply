@@ -6,7 +6,8 @@ import type {
   ScheduledPostTarget,
 } from "@/app/generated/prisma/client";
 import { getRedisConnection } from "@/lib/queue/client";
-import { settleMovedPost } from "./moved-post";
+import { NOT_PUBLISHED } from "./editable";
+import { heldUp, HELD_UP_EVENT, isTooLate, SETTLE_MS, settleMovedPost } from "./moved-post";
 import { activatePublishedTarget, recoverPublishedComments } from "./activate";
 import {
   getPostQueue,
@@ -23,6 +24,7 @@ import {
   isMissingAtZernio,
   resolveUnknownPublication,
   PublicationCancelledError,
+  PublicationDuplicateError,
   PublicationRejectedError,
   PublicationFailedError,
   PublicationRateLimitError,
@@ -184,6 +186,8 @@ export async function processPostJob(task: PostTask, job: PostJob) {
   }
   /** Handed to Zernio by a switch, and Zernio has not confirmed it yet. */
   const handingOver = !!target.switchStartedAt && target.provider === "ZERNIO";
+  /** Not sent any more. It only has to be certain that Zernio never got it. */
+  const tooLate = handingOver && isTooLate(target.post.scheduledAt);
   let fenced = verifyOnly;
   let remoteId = target.providerPostId;
   let submitting = false;
@@ -243,7 +247,7 @@ export async function processPostJob(task: PostTask, job: PostJob) {
         syntheticMedia: target.videoSyntheticMedia,
       },
     };
-    if (!verifyOnly) {
+    if (!verifyOnly && !tooLate) {
       const children = Array.isArray(target.providerState)
         ? target.providerState.filter(
             (id): id is string => typeof id === "string",
@@ -299,6 +303,17 @@ export async function processPostJob(task: PostTask, job: PostJob) {
       if (remoteId && !(await update({ providerPostId: remoteId, switchStartedAt: null }))) return;
     }
     if (!remoteId && handingOver && (await isMissingAtZernio(input))) {
+      if (tooLate) {
+        // An earlier request could still reach Zernio for a while.
+        const quiet = !target.lastAttemptAt || target.lastAttemptAt.getTime() + SETTLE_MS <= Date.now();
+        await update(
+          quiet
+            ? { ...release, ...heldUp }
+            : { ...release, status: "PUBLICATION_UNKNOWN", nextAttemptAt: after(SETTLE_MS) },
+          quiet ? HELD_UP_EVENT : undefined,
+        );
+        return;
+      }
       // Zernio never got it. The operation ID stays the same, so if an earlier
       // request is still on its way, Zernio returns that post, not a second.
       await update(
@@ -413,7 +428,7 @@ export async function processPostJob(task: PostTask, job: PostJob) {
         status,
         attempts: attempt,
         ...(remoteId ? { providerPostId: remoteId } : {}),
-        lastErrorCode: status,
+        lastErrorCode: error instanceof PublicationDuplicateError ? NOT_PUBLISHED.duplicate : status,
         ...(cancelled || rejected ? { switchStartedAt: null } : {}),
         nextAttemptAt: cancelled || rejected || exhausted ? null : retryAt,
         lastError: cancelled

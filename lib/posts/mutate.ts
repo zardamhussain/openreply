@@ -13,7 +13,8 @@ import {
 } from "@/lib/scheduler/media";
 import { ApiError as PostError } from "@/lib/integrations/http";
 import { canEditPost } from "./editable";
-import { cancelRemotePublication } from "@/lib/scheduler/provider";
+import { mayStillBeRestored } from "./moved-post";
+import { cancelRemotePublication, RemoteUnreachableError } from "@/lib/scheduler/provider";
 import { postInclude } from "./query";
 
 const mediaSchema = z.object({
@@ -112,9 +113,15 @@ async function cancelRemoteSchedules(
         "Reconnect the original publishing account before changing this schedule.",
         409,
       );
+    // A request to schedule it again may still reach Zernio after ours.
+    if (mayStillBeRestored(target))
+      return new PostError(
+        "OpenReply asked Zernio to put this post back on its schedule and is waiting for the result. Try again in a few minutes.",
+        409,
+      );
     try {
       await cancelRemotePublication(account, target.providerPostId);
-    } catch {
+    } catch (error) {
       await tx.scheduledPostTarget.update({
         where: { id: target.id },
         data: {
@@ -122,6 +129,11 @@ async function cancelRemoteSchedules(
           lastError: "Could not confirm removal from the provider schedule.",
         },
       });
+      if (target.switchStartedAt && error instanceof RemoteUnreachableError)
+        return new PostError(
+          "Zernio is not answering, so OpenReply cannot tell whether this post is out. OpenReply will not send it late by itself. Try again when Zernio answers.",
+          409,
+        );
       return new PostError(
         "The provider did not confirm cancellation. Check the original schedule before retrying.",
         409,
@@ -133,6 +145,8 @@ async function cancelRemoteSchedules(
         status: "CANCELLED",
         lastErrorCode: "REMOTE_UNSCHEDULED",
         nextAttemptAt: null,
+        switchStartedAt: null,
+        zernioDraftId: null,
       },
     });
     await record(
@@ -438,7 +452,12 @@ export async function actOnPost(
         if (error) return { error };
         await tx.scheduledPostTarget.updateMany({
           where: { postId: id },
-          data: { status: "CANCELLED" },
+          data: {
+            status: "CANCELLED",
+            nextAttemptAt: null,
+            switchStartedAt: null,
+            zernioDraftId: null,
+          },
         });
         await tx.scheduledPost.update({
           where: { id },

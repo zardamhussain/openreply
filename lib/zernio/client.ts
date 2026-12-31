@@ -23,6 +23,18 @@ export class ZernioApiError extends MetaApiError {
   }
 }
 
+/**
+ * Zernio refuses the same text and media for one account within 24 hours. Its
+ * other 409 answers (a request still being processed, a parked account, a taken
+ * queue slot) pass with time, so they stay a plain ZernioApiError.
+ */
+export class ZernioDuplicateError extends ZernioApiError {
+  constructor() {
+    super(409);
+    this.name = "ZernioDuplicateError";
+  }
+}
+
 export class ZernioDeliveryUnconfirmedError extends ZernioApiError {
   constructor() {
     super(502);
@@ -73,6 +85,11 @@ export async function zernioRequest<T>({
     const message = `Zernio request failed (HTTP ${response.status})`;
     if (response.status === 429) throw new ZernioRateLimitError(message,retryAfterMs(response.headers.get("retry-after")));
     if (response.status === 401) throw new TokenExpiredError(message);
+    // Compared here and then dropped, so nothing from the response is kept.
+    if (response.status === 409) {
+      const body = (await response.json().catch(() => null)) as { code?: unknown } | null;
+      if (body?.code === "duplicate_content") throw new ZernioDuplicateError();
+    }
     throw new ZernioApiError(response.status);
   }
   if (response.status === 204) return undefined as T;

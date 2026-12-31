@@ -52,6 +52,8 @@ vi.mock("@/lib/scheduler/provider", () => ({
   PublicationFailedError: class extends Error {},
   PublicationTransientError: class extends Error {},
   PublicationRateLimitError: class extends Error {},
+  PublicationDuplicateError: class extends Error {},
+  RemoteUnreachableError: class extends Error {},
 }));
 import { savePost, actOnPost } from "@/lib/posts/mutate";
 import { getPostQueue } from "@/lib/posts/jobs";

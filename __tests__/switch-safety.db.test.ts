@@ -359,14 +359,14 @@ describe.skipIf(!url)("a switch that overlaps, fails or stops half way", () => {
       await expectEachPublishedOnce(ids);
     });
 
-    it("keeps trying while Zernio is down, past the posts' time", async () => {
+    it("keeps trying while Zernio is down, a little past the posts' time", async () => {
       const ids = await onMeta();
       expect(await toZernio()).toBe("switched");
       zernio.state.fail = (c) => (c.path.startsWith("/posts") ? 500 : undefined);
-      await pass(90);
+      await pass(30);
       expect(meta.state.published).toHaveLength(0);
       zernio.state.fail = () => undefined;
-      await pass(20);
+      await pass(25);
       await expectEachPublishedOnce(ids);
     });
   });
