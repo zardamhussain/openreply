@@ -912,6 +912,7 @@ export async function subscribeInstagramAccountToWebhooks(
       body: JSON.stringify({
         subscribed_fields: ["comments", "messages"],
       }),
+      signal: AbortSignal.timeout(15_000),
     }
   );
 

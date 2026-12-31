@@ -9,6 +9,7 @@ import {
   exchangeCodeForToken,
   verifyOAuthState,
 } from "@/lib/meta/oauth";
+import { saveMetaAccount } from "@/lib/meta/save-account";
 import { canManageWorkspace } from "@/lib/workspace-access";
 
 export async function GET(request: NextRequest) {
@@ -69,39 +70,24 @@ export async function GET(request: NextRequest) {
     const encryptedToken = encryptToken(longLivedToken);
     const tokenExpiresAt = new Date(Date.now() + expiresIn * 1000);
 
-    let webhookSubscribed = false;
-    try {
-      const subscription = await subscribeInstagramAccountToWebhooks(
-        instagramId,
-        longLivedToken
-      );
-      webhookSubscribed = Boolean(subscription.success);
-    } catch (subscriptionError) {
-      console.warn(
-        "[Instagram Callback] Webhook subscription failed:",
-        subscriptionError
-      );
-    }
-
-    const data = {
-      username: userInfo.username,
-      name: userInfo.name,
-      accessToken: encryptedToken,
-      tokenExpiresAt,
-      publishingGranted,
-      webhookSubscribed,
-      metaLogin: "INSTAGRAM" as const,
-      metaBusinessId: null,
-    };
-    const existing = await prisma.socialAccount.findUnique({ where: { platform_platformUserId: { platform: 'INSTAGRAM', platformUserId: instagramId } } });
-    if (existing) {
-      const updated = await prisma.socialAccount.updateMany({
-        where: { id: existing.id, workspaceId: state.workspaceId, provider: 'META' }, data,
-      });
-      if (!updated.count) return NextResponse.redirect(`${baseUrl}/settings?instagram=already_connected`);
-    } else {
-      await prisma.socialAccount.create({ data: { ...data, workspaceId: state.workspaceId, platformUserId: instagramId, provider: 'META' } });
-    }
+    const saved = await saveMetaAccount({
+      workspaceId: state.workspaceId,
+      platformUserId: instagramId,
+      data: {
+        username: userInfo.username,
+        name: userInfo.name,
+        accessToken: encryptedToken,
+        tokenExpiresAt,
+        publishingGranted,
+        metaLogin: "INSTAGRAM",
+        metaBusinessId: null,
+      },
+      subscribe: async () => {
+        const { success } = await subscribeInstagramAccountToWebhooks(instagramId, longLivedToken);
+        if (!success) throw new Error("Meta did not confirm the webhook subscription.");
+      },
+    });
+    if (!saved) return NextResponse.redirect(`${baseUrl}/settings?instagram=already_connected`);
 
     return NextResponse.redirect(`${baseUrl}/dashboard?connected=true`);
   } catch (err) {

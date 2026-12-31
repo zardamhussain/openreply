@@ -1,8 +1,6 @@
-import { prisma } from "@/lib/db/client";
 import { canConnectInstagramAccount } from "@/lib/instagram-accounts";
-import { metaCredential } from "@/lib/instagram/context";
-import { unsubscribeInstagramAccount } from "./client";
 import { encryptToken } from "./oauth";
+import { saveMetaAccount } from "./save-account";
 import {
   messagesAllowed,
   PUBLISH_PERMISSION,
@@ -50,51 +48,13 @@ export async function connectSharedAccounts(
     if (reason === "on_zernio") onZernio.push(account.username);
     if (!allowed) continue;
 
-    let webhookSubscribed = true;
-    try {
-      await subscribeUnifiedAccount(account.id, connection.accessToken);
-    } catch (error) {
-      webhookSubscribed = false;
-      console.warn(
-        "[Unified Login] Webhook subscription failed:",
-        error instanceof Error ? error.message : "Unknown error"
-      );
-    }
-
-    const data = { ...unifiedAccountData(connection, account), webhookSubscribed };
-    const existing = await prisma.socialAccount.findUnique({
-      where: {
-        platform_platformUserId: {
-          platform: "INSTAGRAM",
-          platformUserId: account.id,
-        },
-      },
+    const saved = await saveMetaAccount({
+      workspaceId,
+      platformUserId: account.id,
+      data: unifiedAccountData(connection, account),
+      subscribe: () => subscribeUnifiedAccount(account.id, connection.accessToken),
     });
-    if (existing) {
-      const updated = await prisma.socialAccount.updateMany({
-        where: { id: existing.id, workspaceId, provider: "META" },
-        data,
-      });
-      if (!updated.count) continue;
-      if (existing.metaLogin !== "UNIFIED") {
-        // The two logins number conversations and messages differently, and
-        // each would report every message if both stayed subscribed.
-        await prisma.providerSnapshot.deleteMany({
-          where: { socialAccountId: existing.id },
-        });
-        try {
-          await unsubscribeInstagramAccount(account.id, metaCredential(existing));
-        } catch {
-          console.warn(
-            "[Unified Login] The previous login's webhook could not be removed"
-          );
-        }
-      }
-    } else {
-      await prisma.socialAccount.create({
-        data: { ...data, workspaceId, platformUserId: account.id },
-      });
-    }
+    if (!saved) continue;
 
     connected.push(account.username);
     const allowedMessages = await messagesAllowed({
