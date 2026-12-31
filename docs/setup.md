@@ -298,7 +298,11 @@ Do not disconnect the account: that deletes its campaigns and history. Do this i
 2. In Settings, under Instagram Connection, press **Switch to Meta** on the account. OpenReply lists the posts waiting on Zernio's schedule and asks before it moves them.
 3. Log in at Meta and choose the same account.
 
-OpenReply checks that it is the same Instagram account, that all five permissions were granted, that messages are allowed, and that your campaigns' posts and comments have the same IDs there. Then it switches everything in one step. If any check fails, nothing changes and Zernio stays in charge. Campaigns, logs, clicks, follower history and links in DMs you already sent stay.
+OpenReply checks that it is the same Instagram account, that all five permissions were granted, that messages are allowed, that every active campaign's post can be found there, and that comments keep their IDs. Then it switches everything in one step. If any check fails, nothing changes and Zernio stays in charge. Campaigns, logs, clicks, follower history and links in DMs you already sent stay.
+
+Zernio usually knows an account by another ID than Meta does, so the IDs in the two dashboards differ. That is normal. OpenReply asks Zernio for Meta's ID of the account (`metadata.instagramScopedId` in Zernio's API) and accepts only the account with exactly that ID. The username never counts, because names can be changed and taken over. If Zernio does not give the ID, OpenReply compares the newest posts on both sides by address and time. It needs at least three that are older than 15 minutes and were published by this account. With fewer it refuses: reconnect the account in Zernio, then try again. An account without posts is fine as long as Zernio gives the ID.
+
+If Meta gives a campaign's post another ID, OpenReply finds the post by its address and moves the campaign to the new ID. If an active campaign's post cannot be found, the switch is refused and names the campaign. A paused campaign does not stop the switch, but choose its post again before you resume it if its post was not found.
 
 Posts are never published twice: a post waiting at Zernio is taken off its schedule before OpenReply publishes it, and a switch is refused while a post is being published or is due within 10 minutes. The taken posts stay in Zernio as drafts; do not publish them there.
 
@@ -309,6 +313,8 @@ Two kinds of posts then need you. Both are shown as failed under **Posts**, with
 - **Held up for more than 30 minutes past its time**, for example because Zernio was down. OpenReply does not send it late by itself. Choose a new time, cancel it, or press **Retry publishing** to send it now. While Zernio is unreachable nobody can tell whether the post is out, so cancelling is refused until Zernio answers.
 - **Same text and media as another post.** Zernio accepts the same content for an account only once in 24 hours. Change the text or media, or retry after 24 hours.
 
+Connecting the same account again, through Meta or from Zernio, never makes a second copy, in any workspace: OpenReply stores both IDs, and sends you to **Switch to Meta** or **Switch back to Zernio** instead.
+
 If a switch stops late, Meta may go on sending events for the account. OpenReply ignores them while the account runs through Zernio.
 
 **Switch back to Zernio** on the same account undoes it. Keep the account connected in Zernio for that, and keep Zernio's own automations off. After switching back, Meta still reports button taps, so buttons in DMs already sent keep working. Posts that Zernio still has as drafts are scheduled there again; the others are handed to Zernio as new posts.
@@ -317,10 +323,33 @@ A tap that only the previous connection reports is answered about 10 seconds lat
 
 #### Check the first account you switch
 
-Zernio and Meta should know a person by the same ID. OpenReply compares the usernames that both inboxes list. While it does not know, it treats the same tap or keyword at the same moment as one event, so nobody gets two answers. After the switch, run this on the database:
+Before the switch you can see whether Zernio gives Meta's ID. This only reads, and prints no key:
+
+```sh
+curl -s -H "Authorization: Bearer $ZERNIO_API_KEY" "https://zernio.com/api/v1/accounts?platform=instagram" |
+  jq -r '.accounts[] | [.username, .platformUserId, .metadata.instagramScopedId, .metadata.loginMethod] | @tsv'
+```
+
+The third column has to be the ID that Meta's dashboard shows for the account, starting with 1784.
+
+Every switch, also a refused one, leaves one line in the log that starts with `[Switch]`, and the same facts in the database:
 
 ```sql
-SELECT username, provider, "personIdsMatch" FROM "SocialAccount" WHERE "zernioAccountId" IS NOT NULL;
+SELECT "createdAt", message, payload FROM "OperationalEvent"
+WHERE message LIKE 'Instagram account %switched to%' ORDER BY "createdAt" DESC LIMIT 5;
+```
+
+- `proof`: `account ID`, or `posts` if Zernio did not give the ID.
+- `zernioUserId` and `instagramId`: the two IDs of the account.
+- `renumberedPosts`: campaign posts that have another ID at Meta. 0 means that post IDs are the same.
+- `comments`: `same` if Meta knew a comment that was already answered, `none` if there was none to compare.
+- `personIds`: `same`, `different` or `not compared`, see below.
+
+Zernio and Meta should know a person by the same ID, but neither promises it. OpenReply compares the usernames that both inboxes list. While it does not know, it treats the same tap or keyword at the same moment as one event, so nobody gets two answers, and it answers people that only Zernio reported through Zernio. That includes follow-ups that were waiting when you switched, so leave the account connected in Zernio. After the switch, run this on the database:
+
+```sql
+SELECT username, provider, "platformUserId", "instagramId", "zernioUserId", "personIdsMatch"
+FROM "SocialAccount" WHERE "zernioAccountId" IS NOT NULL;
 ```
 
 - `true`: nothing to do.
@@ -335,7 +364,11 @@ SELECT username, provider, "personIdsMatch" FROM "SocialAccount" WHERE "zernioAc
   ```
 
   Two rows with the same person: the IDs match. Two rows with different people for your one tap: they do not. One row: only one side reports such taps, so nothing can be answered twice.
-- `false`: the IDs differ. OpenReply then ignores what the previous connection reports. If a button in a DM from before the switch no longer answers, the person has to comment or write the keyword again.
+- `false`: the IDs differ. OpenReply goes on answering taps on buttons in Zernio's DMs through Zernio. After switching back the reverse is not possible, because Meta's token is deleted then: a person who taps a button in a DM that Meta sent is answered only if Zernio reports the tap too. Otherwise they have to comment or write the keyword again.
+
+#### Go back to an OpenReply version that does not know both IDs
+
+The version before this one keeps an account that is on Meta running, but it cannot switch it back, and importing the account from Zernio would connect it a second time. So press **Switch back to Zernio** on every account you switched before you deploy that version, or do not import accounts and switch only after you are on the newer version again. The database can stay as it is.
 
 #### Go back to an OpenReply version without Unified Login
 

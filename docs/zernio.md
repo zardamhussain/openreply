@@ -23,7 +23,7 @@ You do **not** need the direct Meta environment variables (`META_APP_ID`, `META_
 5. Create your campaign **in OpenReply**. Do not create a matching automation in Zernio, which could send duplicate replies.
 6. Comment a test keyword from a different Instagram account. Confirm the private reply arrives and appears as sent in OpenReply’s DM Logs.
 
-A saved Zernio connection has one selected profile. Importing never changes an account that is connected directly to Meta or in another workspace. To move an account to your own Meta app, and back, use **Switch to Meta** on the account in Settings: see [Moving an account](setup.md#moving-an-account-from-zernio-to-your-meta-app).
+A saved Zernio connection has one selected profile. Importing never changes an account that is connected directly to Meta or in another workspace, and recognises it although Zernio uses another ID for it. To move an account to your own Meta app, and back, use **Switch to Meta** on the account in Settings: see [Moving an account](setup.md#moving-an-account-from-zernio-to-your-meta-app).
 
 **A workspace can hold several Zernio connections.** Each one has its own API key, profile, webhook, and imported accounts, which is what you need when accounts come from different Zernio organisations or profiles. Add one with **Add another Zernio connection**. An imported account records the connection it came from, so the right API key answers for it, and each connection registers its own webhook URL.
 
