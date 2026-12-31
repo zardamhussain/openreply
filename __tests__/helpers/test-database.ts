@@ -21,7 +21,8 @@ export async function openTestDatabase(url: string, prefix: string) {
     await sql.query(readFileSync(path.join(root, folder, "migration.sql"), "utf8"));
   const db = new PrismaClient({
     adapter: new PrismaPg(
-      { connectionString: url, options: `-c search_path=${schema}` },
+      // A simulated process stop never gives its connection back to the pool.
+      { connectionString: url, options: `-c search_path=${schema}`, max: 100 },
       { schema }
     ),
   });

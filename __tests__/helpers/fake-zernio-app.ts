@@ -5,11 +5,16 @@ export interface ZernioPost {
   externalId: string;
   scheduledFor?: string;
   content: string;
+  createdAt: number;
   platforms: { platform: string; accountId: string; status: string; platformPostId?: string; platformPostUrl?: string }[];
 }
 type Call = { method: string; path: string; query: Record<string, string>; body: Record<string, unknown>; key?: string | null };
 
+const DAY = 24 * 3_600_000;
+
 export function fakeZernioApp() {
+  /** Zernio never gives an ID twice, not even after a post was deleted. */
+  let created = 0;
   const state = {
     calls: [] as Call[],
     accounts: [] as { _id: string; platform: string; profileId: string; platformUserId: string; username: string; canPost?: boolean }[],
@@ -27,6 +32,9 @@ export function fakeZernioApp() {
      * means Zernio did not get the request either.
      */
     stop: (() => undefined) as (call: Call) => "before" | "after" | undefined,
+    /** Answer 504, and do the work only this many milliseconds later. */
+    delay: (() => 0) as (call: Call) => number,
+    delayed: [] as { at: number; call: Call }[],
     /** A request met `stop`. */
     stopped: false,
     /** Answers wait for this. */
@@ -41,6 +49,8 @@ export function fakeZernioApp() {
       state.sends = [];
       state.fail = () => undefined;
       state.lose = () => false;
+      state.delay = () => 0;
+      state.delayed = [];
       state.stop = () => undefined;
       state.stopped = false;
       state.hold = null;
@@ -48,6 +58,9 @@ export function fakeZernioApp() {
     scheduled: () => [...state.posts.values()].filter((p) => p.status === "scheduled"),
     /** The clock reached this time. */
     publishDue(now: number) {
+      const ready = state.delayed.filter((d) => d.at <= now);
+      state.delayed = state.delayed.filter((d) => d.at > now);
+      for (const { call } of ready) handle(call);
       for (const post of state.posts.values())
         if (post.status === "publishing" || (post.status === "scheduled" && Date.parse(post.scheduledFor ?? "") <= now)) {
           post.status = "published";
@@ -81,10 +94,10 @@ export function fakeZernioApp() {
       if (known) return Response.json({ post: state.posts.get(known) });
       const accountId = (body.platforms as { accountId: string }[])[0].accountId;
       const twin = [...state.posts.values()].find(
-        (p) => p.status !== "draft" && p.content === String(body.content) && p.platforms[0].accountId === accountId
+        (p) => p.status !== "draft" && p.createdAt + DAY > Date.now() && p.content === String(body.content) && p.platforms[0].accountId === accountId
       );
       if (twin) return Response.json({ code: "duplicate_content", existingPostId: twin._id }, { status: 409 });
-      const id = `zpost-${state.posts.size + 1}`;
+      const id = `zpost-${++created}`;
       if (call.key) state.keys.set(call.key, id);
       state.posts.set(id, {
         _id: id,
@@ -92,6 +105,7 @@ export function fakeZernioApp() {
         externalId: String(body.externalId),
         scheduledFor: body.scheduledFor as string | undefined,
         content: String(body.content),
+        createdAt: Date.now(),
         platforms: (body.platforms as { platform: string; accountId: string }[]).map((p) => ({ ...p, status: "pending" })),
       });
       return Response.json({ post: state.posts.get(id) });
@@ -99,6 +113,8 @@ export function fakeZernioApp() {
     if (path.startsWith("/posts/")) {
       const post = state.posts.get(decodeURIComponent(path.slice("/posts/".length)));
       if (!post) return Response.json({}, { status: 404 });
+      if (method === "PUT" && ["publishing", "published"].includes(post.status))
+        return Response.json({ code: "invalid_resource_state" }, { status: 409 });
       if (method === "PUT" && body.isDraft) post.status = "draft";
       if (method === "PUT" && body.isDraft === false && post.status === "draft") {
         post.status = "scheduled";
@@ -142,6 +158,11 @@ export function fakeZernioApp() {
     if (state.hold && call.method === "PUT") await state.hold;
     const status = state.fail(call);
     if (status) return Response.json({}, { status });
+    const delay = state.delay(call);
+    if (delay) {
+      state.delayed.push({ at: Date.now() + delay, call });
+      return Response.json({}, { status: 504 });
+    }
     const lost = state.lose(call);
     const response = handle(call);
     return lost ? Response.json({}, { status: 504 }) : response;
