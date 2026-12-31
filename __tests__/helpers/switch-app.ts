@@ -30,6 +30,9 @@ export type SwitchState = {
 };
 export const BASE = "https://app.example.com";
 export const HOUR = 3_600_000;
+/** One account, two IDs, as in reality: Meta's professional ID and Zernio's app-scoped one. */
+export const META_ID = "17841400000000001";
+export const ZERNIO_ID = "28000000000000001";
 
 export function switchApp(h: SwitchState, url: string | undefined) {
   const meta = fakeMeta();
@@ -70,11 +73,11 @@ export function switchApp(h: SwitchState, url: string | undefined) {
     await h.db.operationalEvent.deleteMany();
     await h.db.postbackDelivery.deleteMany();
 
-    zernio.state.accounts = [{ _id: "z1", platform: "instagram", profileId: "profile", platformUserId: "ig1", username: "shop" }];
+    zernio.state.accounts = [{ _id: "z1", platform: "instagram", profileId: "profile", platformUserId: ZERNIO_ID, username: "shop", metadata: { instagramScopedId: META_ID } }];
     zernio.state.webhooks = [{ _id: "hook", url: `${BASE}/api/zernio/webhook/ws/zc` }];
     zernio.state.comments.set("post1", []);
-    meta.state.accounts.set("ig1", { id: "ig1", username: "shop" });
-    meta.state.media.set("post1", { owner: "ig1", comments: [] });
+    meta.state.accounts.set(META_ID, { id: META_ID, username: "shop" });
+    meta.state.media.set("post1", { owner: META_ID, comments: [] });
     meta.state.followers.set("fan", true);
     grant();
 
@@ -83,7 +86,7 @@ export function switchApp(h: SwitchState, url: string | undefined) {
     });
     await h.db.socialAccount.create({
       data: {
-        id: "acc", workspaceId: "ws", platformUserId: "ig1", username: "shop", accessToken: "",
+        id: "acc", workspaceId: "ws", platformUserId: ZERNIO_ID, username: "shop", accessToken: "",
         provider: "ZERNIO", zernioAccountId: "z1", zernioConnectionId: "zc", webhookSubscribed: true,
       },
     });
@@ -99,7 +102,7 @@ export function switchApp(h: SwitchState, url: string | undefined) {
   function grant(token: Partial<Parameters<typeof meta.state.tokens.set>[1]> = {}) {
     meta.state.codes.set("code", "business-token");
     meta.state.tokens.set("business-token", {
-      businessId: "biz", permissions: ALL_UNIFIED_PERMISSIONS, accounts: ["ig1"], ...token,
+      businessId: "biz", permissions: ALL_UNIFIED_PERMISSIONS, accounts: [META_ID], ...token,
     });
   }
   const post = (body: unknown) =>
@@ -156,7 +159,7 @@ export function switchApp(h: SwitchState, url: string | undefined) {
     }), "ws", "zc");
   }
   function metaEvent(entry: Record<string, unknown>) {
-    const body = JSON.stringify({ object: "instagram", entry: [{ id: "ig1", time: 1, ...entry }] });
+    const body = JSON.stringify({ object: "instagram", entry: [{ id: META_ID, time: 1, ...entry }] });
     return metaWebhook(new NextRequest(`${BASE}/api/webhook`, {
       method: "POST", body,
       headers: { "x-hub-signature-256": `sha256=${createHmac("sha256", "meta-secret").update(body).digest("hex")}` },

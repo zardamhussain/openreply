@@ -44,6 +44,7 @@ export async function connectSharedAccounts(
     const { allowed, reason } = await canConnectInstagramAccount({
       workspaceId,
       instagramId: account.id,
+      username: account.username,
     });
     if (reason === "on_zernio") onZernio.push(account.username);
     if (!allowed) continue;

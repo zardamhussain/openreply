@@ -128,7 +128,7 @@ export async function stillUnanswered(accountId: string | undefined, event: Even
     where: { id: accountId ?? "" },
     select: { id: true, zernioAccountId: true, metaLogin: true, personIdsMatch: true },
   });
-  // With other IDs, the connection in charge could not even reach the person.
-  if (!account || account.personIdsMatch === false) return false;
+  // As in process-webhook.ts: Zernio cannot reach someone only Meta knows.
+  if (!account || (account.personIdsMatch === false && event.source === "META")) return false;
   return takeEvent(account, event);
 }

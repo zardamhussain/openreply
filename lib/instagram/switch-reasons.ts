@@ -13,14 +13,20 @@ export const SWITCH_REASONS = {
   wrong_account:
     "This account was not among the Instagram accounts you shared at Meta. Start again and choose this one. You shared:",
   id_mismatch:
-    "Meta shows an account with the same name but a different ID, so it may not be the same account.",
+    "The account you shared at Meta is not the one that OpenReply has from Zernio, even if the names are the same. If the account was replaced in Zernio, connect it to OpenReply as a new one.",
+  not_proven:
+    "Zernio did not give Instagram’s ID for this account, and it has too few posts to compare, so OpenReply cannot be sure that it is the same one. Reconnect the account in Zernio, then try again.",
+  already_connected:
+    "This Instagram account is already connected to OpenReply a second time, here or in another workspace. Disconnect that connection first, then try again.",
   profile: "Meta did not let OpenReply read this account. Try again in a few minutes.",
   messages_off:
     "Messages are blocked for this account. In the Instagram app, turn on “Allow access to messages” in the message settings, then try again.",
   campaign_posts:
-    "The posts your campaigns watch could not be found through the new connection, so the campaigns would stop working.",
+    "The posts that these campaigns watch could not be found through the new connection, so the campaigns would stop working. Pause them or choose another post, then try again:",
   comment_ids:
     "The new connection numbers comments differently, so comments that already got an answer could get a second one.",
+  comments_unclear:
+    "OpenReply could not check that comments keep their numbers, so comments that already got an answer could get a second one. Try again in 15 minutes.",
   subscribe: "Meta did not agree to send new comments and messages to OpenReply. Try again in a few minutes.",
   posts_waiting:
     "Posts are waiting on Zernio’s schedule. Start again and agree to move them, or cancel them first.",

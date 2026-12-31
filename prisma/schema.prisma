@@ -206,7 +206,14 @@ model SocialAccount {
   id                String         @id @default(cuid())
   workspaceId       String
   platform          SocialPlatform @default(INSTAGRAM)
+  /// The account's ID as the provider in charge knows it. It changes when an
+  /// Instagram account moves between Zernio and Meta; see lib/instagram/account-ids.ts.
   platformUserId    String
+  /// Instagram only: Meta's ID of the professional account, whoever is in
+  /// charge. Null while OpenReply does not know it for certain.
+  instagramId       String?
+  /// Instagram only: the ID Zernio uses, on an account that came from Zernio.
+  zernioUserId      String?
   username          String
   name              String?
   provider          AccountProvider @default(META)
@@ -240,6 +247,8 @@ model SocialAccount {
   zernioConnection  ZernioConnection? @relation(fields: [zernioConnectionId], references: [id], onDelete: SetNull)
 
   @@unique([platform, platformUserId])
+  @@unique([platform, instagramId])
+  @@unique([platform, zernioUserId])
   @@index([workspaceId])
   @@index([zernioConnectionId])
 }

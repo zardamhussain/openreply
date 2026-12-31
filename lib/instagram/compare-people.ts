@@ -7,22 +7,27 @@
  */
 import { getConversations, type InstagramContext } from "./provider";
 
-async function people(context: InstagramContext, igUserId: string) {
+/** The account itself is in every conversation, and its own ID may well differ. */
+export type OwnAccount = { ids: string[]; username: string; instagramId: string };
+
+async function people(context: InstagramContext, own: OwnAccount) {
   const ids = new Map<string, string>();
+  const igUserId = context.provider === "ZERNIO" ? context.instagramId : own.instagramId;
   for (const { participants } of await getConversations({ context, igUserId }))
     for (const { id, username } of participants?.data ?? [])
-      if (id && username && id !== igUserId) ids.set(username.toLowerCase(), id);
+      if (id && username && !own.ids.includes(id) && username.toLowerCase() !== own.username.toLowerCase())
+        ids.set(username.toLowerCase(), id);
   return ids;
 }
 
 /** Null when nobody is in both inboxes, or one of them could not be read. */
 export async function samePersonIds(
-  igUserId: string,
+  own: OwnAccount,
   first: InstagramContext,
   second: InstagramContext
 ): Promise<boolean | null> {
   try {
-    const [a, b] = await Promise.all([people(first, igUserId), people(second, igUserId)]);
+    const [a, b] = await Promise.all([people(first, own), people(second, own)]);
     const both = [...a.keys()].filter((name) => b.has(name));
     if (both.some((name) => a.get(name) === b.get(name))) return true;
     // One name that differs proves nothing: usernames can change hands.

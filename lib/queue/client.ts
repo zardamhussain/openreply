@@ -40,11 +40,17 @@ export interface ProcessCommentJob {
   source?: CommentSource;
 }
 
+/** Whose IDs a job holds for people and conversations. */
+export interface FromSide {
+  /** Missing on jobs queued by an older version. */
+  side?: "META" | "ZERNIO";
+}
+
 /**
  * On an event reported by the provider that the account was moved away from:
  * the worker first checks that the one in charge did not report it as well.
  */
-export interface FromOtherSide {
+export interface FromOtherSide extends FromSide {
   otherSide?: { source: "META" | "ZERNIO"; at: number };
 }
 
@@ -86,7 +92,7 @@ export interface ProcessThreadsReplyJob {
 // Scheduled after the link is delivered, to send the appreciation follow-up.
 // Enqueued with a delay (followUpDelayMinutes) so it can fire later, not just
 // immediately.
-export interface ProcessFollowUpJob {
+export interface ProcessFollowUpJob extends FromSide {
   conversationId?: string;
   accountConnectionId?: string;
   instagramAccountId: string;

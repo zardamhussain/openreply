@@ -47,6 +47,7 @@ import {
   createInstagramContext,
   type InstagramContext,
 } from "@/lib/instagram/provider";
+import { ACCOUNT_IDS, ownIds } from "@/lib/instagram/account-ids";
 import { matchKeywords } from "@/lib/utils/keyword-matcher";
 import {
   noteSweepFailure,
@@ -140,7 +141,7 @@ function findCampaigns(campaignId?: string) {
       socialAccount: {
         select: {
           id: true,
-          platformUserId: true,
+          ...ACCOUNT_IDS,
           username: true,
           accessToken: true,
           metaLogin: true,
@@ -407,7 +408,7 @@ async function answerComments(
   const account = campaigns[0].socialAccount;
   const ownerUsername = account.username.trim().toLowerCase();
   const isOwnAuthor = (author: InstagramComment["from"]) =>
-    author?.id === account.platformUserId ||
+    (author !== undefined && ownIds(account).includes(author.id)) ||
     (Boolean(ownerUsername) && author?.username?.trim().toLowerCase() === ownerUsername);
   const stat: SweepStat = {
     campaign: campaigns.map((c) => c.name).join(", "),

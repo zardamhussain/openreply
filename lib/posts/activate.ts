@@ -1,3 +1,4 @@
+import { ACCOUNT_IDS, ownIds } from "@/lib/instagram/account-ids";
 import { prisma } from "@/lib/db/client";
 import { createAutomationSchema, validatePendingCampaign } from "@/lib/campaigns/config";
 import { createCampaign } from "@/lib/campaigns/create";
@@ -50,7 +51,7 @@ export async function recoverPublishedComments(targetId: string) {
   const target = await prisma.scheduledPostTarget.findFirst({
     where: { id: targetId, status: "PUBLISHED", campaignStatus: "ACTIVE", commentsRecoveredAt: null },
     include: {
-      socialAccount: { select: { platformUserId: true, username: true, workspaceId: true, zernioAccountId: true } },
+      socialAccount: { select: { ...ACCOUNT_IDS, username: true, workspaceId: true, zernioAccountId: true } },
       campaign: { select: { isActive: true, postId: true, socialAccountId: true } },
       post: { select: { workspaceId: true, createdAt: true } },
     },
@@ -78,7 +79,7 @@ export async function recoverPublishedComments(targetId: string) {
         if (target.platform === "INSTAGRAM") {
           const events = parseCommentEvents(payload as unknown as Parameters<typeof parseCommentEvents>[0]);
           for (const event of events) {
-            if (event.instagramAccountId !== account.platformUserId || event.mediaId !== target.nativePostId) continue;
+            if (!ownIds(account).includes(event.instagramAccountId) || event.mediaId !== target.nativePostId) continue;
             await queue.add("process-comment", {
               ...event, accountConnectionId: target.socialAccountId, campaignId: target.campaignId, source: "WEBHOOK",
             }, { jobId: `replay_${targetId}_${Buffer.from(event.commentId).toString("base64url")}` });

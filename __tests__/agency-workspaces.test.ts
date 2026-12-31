@@ -4,7 +4,6 @@ const { mockPrisma } = vi.hoisted(() => ({
   mockPrisma: {
     socialAccount: {
       count: vi.fn(),
-      findUnique: vi.fn(),
       findFirst: vi.fn(),
     },
   },
@@ -13,6 +12,8 @@ const { mockPrisma } = vi.hoisted(() => ({
 vi.mock("@/lib/db/client", () => ({
   prisma: mockPrisma,
 }));
+
+vi.mock("@/lib/zernio/learn-instagram-ids", () => ({ learnInstagramIds: vi.fn() }));
 
 import {
   canConnectInstagramAccount,
@@ -24,12 +25,13 @@ import {
 } from "../lib/workspace-invitations";
 
 beforeEach(() => {
-  vi.clearAllMocks();
+  vi.resetAllMocks();
+  mockPrisma.socialAccount.count.mockResolvedValue(0);
 });
 
 describe("agency workspace helpers", () => {
   it("allows reconnecting an account already owned by the workspace", async () => {
-    mockPrisma.socialAccount.findUnique.mockResolvedValue({
+    mockPrisma.socialAccount.findFirst.mockResolvedValue({
       workspaceId: "workspace_123",
     });
 
@@ -37,12 +39,13 @@ describe("agency workspace helpers", () => {
       canConnectInstagramAccount({
         workspaceId: "workspace_123",
         instagramId: "ig_123",
+        username: "shop",
       })
     ).resolves.toMatchObject({ allowed: true, reason: null });
   });
 
   it("blocks accounts already connected to another workspace", async () => {
-    mockPrisma.socialAccount.findUnique.mockResolvedValue({
+    mockPrisma.socialAccount.findFirst.mockResolvedValue({
       workspaceId: "workspace_other",
     });
 
@@ -50,6 +53,7 @@ describe("agency workspace helpers", () => {
       canConnectInstagramAccount({
         workspaceId: "workspace_123",
         instagramId: "ig_123",
+        username: "shop",
       })
     ).resolves.toMatchObject({
       allowed: false,
@@ -58,12 +62,13 @@ describe("agency workspace helpers", () => {
   });
 
   it("allows connecting additional accounts with no plan limit", async () => {
-    mockPrisma.socialAccount.findUnique.mockResolvedValue(null);
+    mockPrisma.socialAccount.findFirst.mockResolvedValue(null);
 
     await expect(
       canConnectInstagramAccount({
         workspaceId: "workspace_123",
         instagramId: "ig_123",
+        username: "shop",
       })
     ).resolves.toMatchObject({ allowed: true, reason: null });
   });
@@ -100,6 +105,6 @@ describe("agency workspace helpers", () => {
 
 
 it("does not silently replace a Zernio connection through direct Meta OAuth", async () => {
-  mockPrisma.socialAccount.findUnique.mockResolvedValue({ workspaceId: "workspace_123", provider: "ZERNIO" });
-  await expect(canConnectInstagramAccount({ workspaceId: "workspace_123", instagramId: "ig_123" })).resolves.toMatchObject({ allowed: false, reason: "on_zernio" });
+  mockPrisma.socialAccount.findFirst.mockResolvedValue({ workspaceId: "workspace_123", provider: "ZERNIO" });
+  await expect(canConnectInstagramAccount({ workspaceId: "workspace_123", instagramId: "ig_123", username: "shop" })).resolves.toMatchObject({ allowed: false, reason: "on_zernio" });
 });

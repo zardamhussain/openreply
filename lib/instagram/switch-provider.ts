@@ -13,6 +13,7 @@
 import { Prisma } from "@/app/generated/prisma/client";
 import { prisma } from "@/lib/db/client";
 import { getBaseUrl } from "@/lib/env";
+import type { SocialAccount } from "@/app/generated/prisma/client";
 import type { MetaCredential } from "@/lib/meta/client";
 import { unifiedAccountData } from "@/lib/meta/connect-unified";
 import { decryptToken } from "@/lib/meta/oauth";
@@ -31,88 +32,59 @@ import {
   validatePublishingCapability,
 } from "@/lib/scheduler/provider";
 import { ensureWebhook, listInstagramAccounts } from "@/lib/zernio/manage-remote";
-import {
-  createInstagramContext,
-  getRecentMediaComments,
-  getUserInfo,
-  MetaApiError,
-  RateLimitError,
-  TokenExpiredError,
-  type InstagramContext,
-} from "./provider";
+import { idAtZernio, ownIds, whereAnyId } from "./account-ids";
+import { createInstagramContext, getUserInfo, type InstagramContext } from "./provider";
 import { samePersonIds } from "./compare-people";
+import { comparePosts, professionalIdOf, readAtZernio } from "./same-account";
+import { checkCommentNumbers, findPosts, watchedPosts } from "./switch-checks";
+import { SwitchError } from "./switch-error";
 import { MAX_POSTS_TO_MOVE, planPosts, type SwitchPlan } from "./switch-posts";
-import type { SwitchReason } from "./switch-reasons";
 
-export class SwitchError extends Error {
-  constructor(
-    public reason: SwitchReason,
-    /** Names to show with the reason: accounts or permissions. */
-    public names: string[] = []
-  ) {
-    super(reason);
-  }
-}
+export { SwitchError };
 
-const HANDLED_SINCE_MS = 72 * 3_600_000;
-const CAMPAIGNS_TO_CHECK = 5;
+/** What the checks found. Goes to the log and the account's history: IDs and counts only. */
+type Facts = {
+  /** How it was proven that both sides mean one account. */
+  proof?: "account ID" | "posts";
+  zernioUserId: string;
+  instagramId?: string;
+  campaignPosts?: number;
+  /** Campaign posts that have another ID on the new side. */
+  renumberedPosts?: number;
+  /** "none": no answered comment is left to compare. */
+  comments?: "same" | "none";
+  personIds?: "same" | "different" | "not compared";
+};
 
-/**
- * Read a few campaign posts through the new connection. It has to know the
- * posts by the IDs the campaigns hold, and number comments the same way:
- * that number is what stops a comment from being answered twice.
- */
-async function checkHistory(context: InstagramContext, accountId: string) {
-  const campaigns = await prisma.automation.findMany({
-    where: { socialAccountId: accountId, isActive: true, postId: { not: null } },
-    distinct: ["postId"],
-    orderBy: { createdAt: "desc" },
-    take: CAMPAIGNS_TO_CHECK,
-    select: { postId: true },
-  });
-  if (!campaigns.length) return;
+const describePersonIds = (match: boolean | null) =>
+  match === null ? "not compared" : match ? "same" : "different";
 
-  const since = new Date(Date.now() - HANDLED_SINCE_MS);
-  const results = await Promise.all(
-    campaigns.map(({ postId }) =>
-      getRecentMediaComments({
-        context,
-        mediaId: postId!,
-        sinceMs: since.getTime(),
-        max: 50,
-      }).catch((error: unknown) => {
-        // The connection answered, and does not know this post.
-        if (
-          error instanceof MetaApiError &&
-          !(error instanceof RateLimitError) &&
-          !(error instanceof TokenExpiredError) &&
-          error.code < 500
-        )
-          return null;
-        throw error;
+/** Run a switch, and record what it found, also when it is refused. */
+async function recorded<T>(
+  { workspaceId, accountId, to, facts }: { workspaceId: string; accountId: string; to: Move["to"]; facts: Facts },
+  run: () => Promise<T>
+): Promise<T> {
+  const name = to === "META" ? "Meta" : "Zernio";
+  try {
+    const result = await run();
+    console.info(`[Switch] Account ${accountId} moved to ${name}:`, JSON.stringify(facts));
+    return result;
+  } catch (error) {
+    const reason = error instanceof SwitchError ? error.reason : "unexpected";
+    console.warn(`[Switch] Account ${accountId} not moved to ${name}: ${reason}`, JSON.stringify(facts));
+    await prisma.operationalEvent
+      .create({
+        data: {
+          workspaceId,
+          source: "SYSTEM",
+          level: "WARNING",
+          message: `Instagram account not switched to ${name}`,
+          payload: { socialAccountId: accountId, reason, ...facts },
+        },
       })
-    )
-  );
-  const comments = results.flatMap((result) => result ?? []);
-  if (results.every((result) => result === null)) throw new SwitchError("campaign_posts");
-  if (!comments.length) return;
-
-  const handled = await prisma.deliveryLog.findMany({
-    where: { socialAccountId: accountId, createdAt: { gte: since } },
-    select: { commentId: true, commentText: true, commenterName: true },
-    orderBy: { createdAt: "desc" },
-    take: 1000,
-  });
-  const ids = new Set(handled.map((log) => log.commentId));
-  if (comments.some((comment) => ids.has(comment.id))) return;
-  const key = (name: string | null | undefined, text: string) =>
-    `${name?.toLowerCase()}\n${text.trim()}`;
-  const answered = new Set(
-    handled.filter((log) => log.commenterName).map((log) => key(log.commenterName, log.commentText))
-  );
-  // The same person's same words under a number OpenReply has never seen.
-  if (comments.some((c) => c.from?.username && answered.has(key(c.from.username, c.text))))
-    throw new SwitchError("comment_ids");
+      .catch(() => {});
+    throw error;
+  }
 }
 
 function refuse(plan: SwitchPlan, movePosts: boolean) {
@@ -132,6 +104,10 @@ type Move = {
   to: "META" | "ZERNIO";
   movePosts: boolean;
   data: Prisma.SocialAccountUncheckedUpdateInput;
+  facts: Facts;
+  /** Campaign posts by their old ID, with the one they have on the new side. */
+  newPostIds: Map<string, string>;
+  checkedPosts: Set<string>;
   /** Runs while no other login or switch can change the account. */
   prepare?: () => Promise<void>;
 };
@@ -202,8 +178,22 @@ async function moveLocalPosts(tx: Prisma.TransactionClient, to: Move["to"], targ
   }
 }
 
+/** Campaigns, and posts that will start one, follow their post to its new ID. */
+async function renumberPosts(tx: Prisma.TransactionClient, accountId: string, checked: Set<string>, newIds: Move["newPostIds"]) {
+  // A campaign was added or changed after the check.
+  for (const id of (await watchedPosts(accountId, tx)).keys())
+    if (!checked.has(id)) throw new SwitchError("changed");
+  for (const [before, after] of newIds) {
+    await tx.automation.updateMany({ where: { socialAccountId: accountId, postId: before }, data: { postId: after } });
+    await tx.scheduledPostTarget.updateMany({
+      where: { socialAccountId: accountId, nativePostId: before },
+      data: { nativePostId: after },
+    });
+  }
+}
+
 async function moveOnce(options: Move) {
-  const { accountId, workspaceId, to, data, prepare } = options;
+  const { accountId, workspaceId, to, data, prepare, facts, newPostIds, checkedPosts } = options;
   const mark = to === "META" ? await markPosts(options) : null;
   /** Posts Zernio was asked about. The others certainly did not change there. */
   const asked: string[] = [];
@@ -215,6 +205,7 @@ async function moveOnce(options: Move) {
         await prepare?.();
 
         await tx.socialAccount.update({ where: { id: accountId }, data });
+        await renumberPosts(tx, accountId, checkedPosts, newPostIds);
         await moveLocalPosts(tx, to, plan.local);
         for (const target of plan.atZernio)
           await tx.scheduledPostTarget.update({
@@ -244,8 +235,7 @@ async function moveOnce(options: Move) {
               socialAccountId: accountId,
               movedPosts: plan.atZernio.map((t) => t.postId),
               unconfirmedPosts: plan.unconfirmed.map((t) => t.postId),
-              personIds:
-                data.personIdsMatch === undefined ? "not compared" : data.personIdsMatch ? "same" : "different",
+              ...facts,
             },
           },
         });
@@ -319,6 +309,9 @@ async function move(options: Move) {
       await moveOnce(options);
       break;
     } catch (error) {
+      // Another row got one of the account's IDs since that was checked.
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")
+        throw new SwitchError("already_connected");
       if (!(error instanceof PlanChanged)) throw error;
       if (attempt === 3) throw new SwitchError("posts_busy");
     }
@@ -360,6 +353,37 @@ export async function alreadyOn(provider: "META" | "ZERNIO", workspaceId: string
   }
 }
 
+/** The account must not be in OpenReply a second time, in any workspace. */
+async function refuseSecondCopy(accountId: string, ids: string[]) {
+  const other = await prisma.socialAccount.findFirst({
+    where: { platform: "INSTAGRAM", id: { not: accountId }, ...whereAnyId(ids) },
+    select: { id: true },
+  });
+  if (other) throw new SwitchError("already_connected");
+}
+
+/** Which of the accounts shared at Meta could be this one, by Meta's ID for it. */
+async function findShared(account: SocialAccount, connection: UnifiedConnection) {
+  let remote: Awaited<ReturnType<typeof readAtZernio>> = null;
+  try {
+    remote = await readAtZernio(account);
+  } catch {
+    // An ID stored earlier is proof enough.
+    if (!account.instagramId) throw new SwitchError("zernio_unreachable");
+  }
+  if (!remote && !account.instagramId) throw new SwitchError("not_in_zernio");
+  const instagramId = professionalIdOf(account, remote);
+  const named = connection.accounts.find(
+    (a) => a.username.toLowerCase() === (remote?.username ?? account.username).toLowerCase()
+  );
+  if (instagramId === "mismatch") throw new SwitchError("id_mismatch");
+  // Zernio did not say. The name only picks the account to compare posts with.
+  const shared = instagramId ? connection.accounts.find((a) => a.id === instagramId) : named;
+  if (shared) return { shared, proven: Boolean(instagramId) };
+  if (named) throw new SwitchError("id_mismatch");
+  throw new SwitchError("wrong_account", connection.accounts.map((a) => `@${a.username}`));
+}
+
 /** Finish a login at Meta that was started to move this account off Zernio. */
 export async function switchToMeta({
   workspaceId,
@@ -374,61 +398,83 @@ export async function switchToMeta({
 }) {
   const account = await findAccount(workspaceId, accountId);
   if (account?.provider !== "ZERNIO") throw new SwitchError("changed");
+  const facts: Facts = { zernioUserId: idAtZernio(account) };
 
-  const shared = connection.accounts.find((a) => a.id === account.platformUserId);
-  if (!shared) {
-    if (connection.accounts.some((a) => a.username.toLowerCase() === account.username.toLowerCase()))
-      throw new SwitchError("id_mismatch");
-    throw new SwitchError("wrong_account", connection.accounts.map((a) => `@${a.username}`));
-  }
-  const missing = missingPermissions(connection.permissions, "all");
-  if (missing.length) throw new SwitchError("permissions", missing);
+  return recorded({ workspaceId, accountId, to: "META", facts }, async () => {
+    const { shared, proven } = await findShared(account, connection);
+    facts.instagramId = shared.id;
+    const missing = missingPermissions(connection.permissions, "all");
+    if (missing.length) throw new SwitchError("permissions", missing);
 
-  const credential: MetaCredential = {
-    login: "UNIFIED",
-    accessToken: connection.accessToken,
-    instagramId: shared.id,
-  };
-  const context: InstagramContext = { provider: "META", accessToken: credential };
-  const profile = await getUserInfo({ context }).catch(() => null);
-  if (!profile) throw new SwitchError("profile");
-  if (profile.id !== account.platformUserId) throw new SwitchError("id_mismatch");
-  if ((await messagesAllowed(credential)) === false) throw new SwitchError("messages_off");
-  await checkHistory(context, accountId);
-  refuse(await planPosts(prisma, accountId, "META"), movePosts);
-  const personIdsMatch = await createInstagramContext(account)
-    .then((zernio) => samePersonIds(account.platformUserId, zernio, context))
-    .catch(() => null);
+    const credential: MetaCredential = {
+      login: "UNIFIED",
+      accessToken: connection.accessToken,
+      instagramId: shared.id,
+    };
+    const context: InstagramContext = { provider: "META", accessToken: credential };
+    const profile = await getUserInfo({ context }).catch(() => null);
+    if (!profile) throw new SwitchError("profile");
+    if (profile.id !== shared.id) throw new SwitchError("id_mismatch");
+    if (!proven) {
+      const posts = await comparePosts(account, shared, context);
+      if (posts !== "same") throw new SwitchError(posts === "different" ? "id_mismatch" : "not_proven");
+    }
+    facts.proof = proven ? "account ID" : "posts";
+    await refuseSecondCopy(accountId, [shared.id]);
+    if ((await messagesAllowed(credential)) === false) throw new SwitchError("messages_off");
 
-  await move({
-    accountId,
-    workspaceId,
-    from: "ZERNIO",
-    to: "META",
-    movePosts,
-    // Never taken back if the switch then fails. Another login may have moved
-    // the account and need it, and events for an account that is not on Meta
-    // are ignored.
-    prepare: async () => {
-      try {
-        await subscribeUnifiedAccount(shared.id, connection.accessToken);
-      } catch {
-        throw new SwitchError("subscribe");
-      }
-    },
-    // The Zernio IDs stay: they are the way back, and let taps on buttons
-    // in DMs that Zernio sent still be recognised.
-    data: {
-      ...unifiedAccountData(connection, shared),
-      webhookSubscribed: true,
-      ...(personIdsMatch === null ? {} : { personIdsMatch }),
-    },
+    const zernio = await createInstagramContext(account).catch(() => null);
+    const sides = { accountId, instagramId: shared.id, from: zernio, to: context };
+    const posts = await findPosts(sides);
+    facts.campaignPosts = posts.checked.size;
+    facts.renumberedPosts = posts.moved.size;
+    facts.comments = await checkCommentNumbers(sides, posts.moved);
+    refuse(await planPosts(prisma, accountId, "META"), movePosts);
+    const personIdsMatch =
+      zernio &&
+      (await samePersonIds(
+        { ids: [...ownIds(account), shared.id], username: account.username, instagramId: shared.id },
+        zernio,
+        context
+      ));
+    facts.personIds = describePersonIds(personIdsMatch);
+
+    await move({
+      accountId,
+      workspaceId,
+      from: "ZERNIO",
+      to: "META",
+      movePosts,
+      facts,
+      newPostIds: posts.moved,
+      checkedPosts: posts.checked,
+      // Never taken back if the switch then fails. Another login may have moved
+      // the account and need it, and events for an account that is not on Meta
+      // are ignored.
+      prepare: async () => {
+        try {
+          await subscribeUnifiedAccount(shared.id, connection.accessToken);
+        } catch {
+          throw new SwitchError("subscribe");
+        }
+      },
+      // The Zernio IDs stay: they are the way back, and let taps on buttons
+      // in DMs that Zernio sent still be recognised.
+      data: {
+        ...unifiedAccountData(connection, shared),
+        platformUserId: shared.id,
+        instagramId: shared.id,
+        zernioUserId: idAtZernio(account),
+        webhookSubscribed: true,
+        ...(personIdsMatch === null ? {} : { personIdsMatch }),
+      },
+    });
+    return account.username;
   });
-  return account.username;
 }
 
 /** The account in one of the workspace's Zernio connections, the last one first. */
-async function findInZernio(workspaceId: string, account: { platformUserId: string; zernioConnectionId: string | null }) {
+async function findInZernio(workspaceId: string, account: SocialAccount) {
   const connections = await prisma.zernioConnection.findMany({
     where: { workspaceId, profileId: { not: null }, webhookId: { not: null } },
     orderBy: { createdAt: "asc" },
@@ -436,12 +482,14 @@ async function findInZernio(workspaceId: string, account: { platformUserId: stri
   connections.sort(
     (a, b) => Number(b.id === account.zernioConnectionId) - Number(a.id === account.zernioConnectionId)
   );
+  const instagramId = account.instagramId ?? account.platformUserId;
   let unreachable = false;
   for (const connection of connections) {
     const apiKey = decryptToken(connection.apiKey);
     try {
-      const remote = (await listInstagramAccounts({ apiKey, profileId: connection.profileId! })).find(
-        (a) => a.platformUserId === account.platformUserId
+      const remote = (await listInstagramAccounts({ apiKey, profileId: connection.profileId! })).find((a) =>
+        // Zernio's own ID counts only while Zernio does not name another account.
+        a.instagramId ? a.instagramId === instagramId : a.platformUserId === idAtZernio(account)
       );
       if (remote) return { connection, apiKey, remote };
     } catch {
@@ -455,55 +503,82 @@ async function findInZernio(workspaceId: string, account: { platformUserId: stri
 export async function switchToZernio({ workspaceId, accountId }: { workspaceId: string; accountId: string }) {
   const account = await findAccount(workspaceId, accountId);
   if (account?.provider !== "META" || !account.zernioAccountId) throw new SwitchError("changed");
+  const instagramId = account.instagramId ?? account.platformUserId;
+  const facts: Facts = { zernioUserId: idAtZernio(account), instagramId };
 
-  const { connection, apiKey, remote } = await findInZernio(workspaceId, account);
-  const target = {
-    ...account,
-    provider: "ZERNIO" as const,
-    zernioAccountId: remote.id,
-    zernioConnectionId: connection.id,
-  };
-  try {
-    await validatePublishingCapability({ account: target, platform: "INSTAGRAM" });
-    await checkHistory(await createInstagramContext(target), accountId);
-    refuse(await planPosts(prisma, accountId, "ZERNIO"), false);
-    await ensureWebhook({
-      apiKey,
-      workspaceId,
-      connectionId: connection.id,
-      secret: decryptToken(connection.webhookSecret),
-      baseUrl: getBaseUrl(),
-      webhookId: connection.webhookId,
-    });
-  } catch (error) {
-    if (error instanceof SwitchError) throw error;
-    throw new SwitchError(error instanceof PublicationRejectedError ? "zernio_health" : "zernio_unreachable");
-  }
-
-  const personIdsMatch = await Promise.all([createInstagramContext(target), createInstagramContext(account)])
-    .then(([zernio, meta]) => samePersonIds(account.platformUserId, zernio, meta))
-    .catch(() => null);
-  await move({
-    accountId,
-    workspaceId,
-    from: "META",
-    to: "ZERNIO",
-    movePosts: false,
-    data: {
-      provider: "ZERNIO",
-      username: remote.username,
-      name: remote.name,
+  return recorded({ workspaceId, accountId, to: "ZERNIO", facts }, async () => {
+    const { connection, apiKey, remote } = await findInZernio(workspaceId, account);
+    facts.proof = "account ID";
+    facts.zernioUserId = remote.platformUserId;
+    await refuseSecondCopy(accountId, [remote.platformUserId, instagramId]);
+    const target = {
+      ...account,
+      provider: "ZERNIO" as const,
+      platformUserId: remote.platformUserId,
       zernioAccountId: remote.id,
       zernioConnectionId: connection.id,
-      webhookSubscribed: true,
-      accessToken: "",
-      tokenExpiresAt: null,
-      publishingGranted: null,
-      metaBusinessId: null,
-      ...(personIdsMatch === null ? {} : { personIdsMatch }),
-      // `metaLogin` stays, so taps on buttons in DMs sent through Meta are
-      // still recognised. The subscription at Meta stays for the same reason.
-    },
+    };
+    const meta = await createInstagramContext(account).catch(() => null);
+    let posts: Awaited<ReturnType<typeof findPosts>>;
+    let zernio: InstagramContext;
+    try {
+      await validatePublishingCapability({ account: target, platform: "INSTAGRAM" });
+      zernio = await createInstagramContext(target);
+      const sides = { accountId, instagramId, from: meta, to: zernio };
+      posts = await findPosts(sides);
+      facts.campaignPosts = posts.checked.size;
+      facts.renumberedPosts = posts.moved.size;
+      facts.comments = await checkCommentNumbers(sides, posts.moved);
+      refuse(await planPosts(prisma, accountId, "ZERNIO"), false);
+      await ensureWebhook({
+        apiKey,
+        workspaceId,
+        connectionId: connection.id,
+        secret: decryptToken(connection.webhookSecret),
+        baseUrl: getBaseUrl(),
+        webhookId: connection.webhookId,
+      });
+    } catch (error) {
+      if (error instanceof SwitchError) throw error;
+      throw new SwitchError(error instanceof PublicationRejectedError ? "zernio_health" : "zernio_unreachable");
+    }
+
+    const personIdsMatch =
+      meta &&
+      (await samePersonIds(
+        { ids: [...ownIds(account), remote.platformUserId], username: account.username, instagramId },
+        zernio,
+        meta
+      ));
+    facts.personIds = describePersonIds(personIdsMatch);
+    await move({
+      accountId,
+      workspaceId,
+      from: "META",
+      to: "ZERNIO",
+      movePosts: false,
+      facts,
+      newPostIds: posts.moved,
+      checkedPosts: posts.checked,
+      data: {
+        provider: "ZERNIO",
+        platformUserId: remote.platformUserId,
+        zernioUserId: remote.platformUserId,
+        instagramId,
+        username: remote.username,
+        name: remote.name,
+        zernioAccountId: remote.id,
+        zernioConnectionId: connection.id,
+        webhookSubscribed: true,
+        accessToken: "",
+        tokenExpiresAt: null,
+        publishingGranted: null,
+        metaBusinessId: null,
+        ...(personIdsMatch === null ? {} : { personIdsMatch }),
+        // `metaLogin` stays, so taps on buttons in DMs sent through Meta are
+        // still recognised. The subscription at Meta stays for the same reason.
+      },
+    });
+    return remote.username;
   });
-  return remote.username;
 }

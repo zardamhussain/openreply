@@ -72,6 +72,7 @@ export const POST = withZernioManagement(async ({ workspaceId, userId }, request
     const reason = error instanceof SwitchError ? error.reason : "unexpected";
     if (reason === "unexpected")
       console.error("[Switch] Back to Zernio failed:", error instanceof Error ? error.message : "Unknown error");
-    return NextResponse.json({ success: false, reason }, { status: 409 });
+    const names = error instanceof SwitchError ? error.names.slice(0, 20) : [];
+    return NextResponse.json({ success: false, reason, names }, { status: 409 });
   }
 });

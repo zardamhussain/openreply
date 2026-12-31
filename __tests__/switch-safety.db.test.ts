@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "@/app/generated/prisma/client";
 import { loseOpenTransactions } from "./helpers/stop-process";
-import { BASE, HOUR, switchApp } from "./helpers/switch-app";
+import { BASE, HOUR, META_ID, switchApp } from "./helpers/switch-app";
 
 const h = vi.hoisted(() => ({
   db: undefined as unknown as PrismaClient,
@@ -92,12 +92,12 @@ describe.skipIf(!url)("a switch that overlaps, fails or stops half way", () => {
       const first = toMeta(true);
       await vi.waitFor(() => expect(zernio.state.calls.some((c) => c.method === "PUT")).toBe(true), 5000);
       const second = toMeta(true, { code: "code2" });
-      await vi.waitFor(() => expect(meta.state.of("GET", /comments/).length).toBeGreaterThan(1), 5000);
+      await vi.waitFor(() => expect(meta.state.of("GET", /\/media$/).length).toBeGreaterThan(1), 5000);
       await new Promise((resolve) => setTimeout(resolve, 200));
       release();
       expect([await first, await second]).toEqual(["switched", "switched"]);
       expect(await account()).toMatchObject({ provider: "META", webhookSubscribed: true });
-      expect(meta.state.subscriptions.has("ig1")).toBe(true);
+      expect(meta.state.subscriptions.has(META_ID)).toBe(true);
       expect(zernio.state.scheduled()).toHaveLength(0);
     });
 
@@ -105,7 +105,7 @@ describe.skipIf(!url)("a switch that overlaps, fails or stops half way", () => {
       meta.state.codes.set("code2", "business-token");
       expect(await Promise.all([toMeta(), toMeta(false, { code: "code2" })])).toEqual(["switched", "switched"]);
       expect((await account()).provider).toBe("META");
-      expect(meta.state.subscriptions.has("ig1")).toBe(true);
+      expect(meta.state.subscriptions.has(META_ID)).toBe(true);
     });
 
     it.each([
@@ -264,7 +264,7 @@ describe.skipIf(!url)("a switch that overlaps, fails or stops half way", () => {
       Object.assign(redis, { del: never, hset: never, hdel: never });
       void toMeta(true);
       await vi.waitFor(async () => expect((await account()).provider).toBe("META"), 5000);
-      expect(meta.state.subscriptions.has("ig1")).toBe(true);
+      expect(meta.state.subscriptions.has(META_ID)).toBe(true);
       await pass(35);
       await expectEachPublishedOnce(ids);
       expect(meta.state.published).toHaveLength(2);
@@ -376,19 +376,10 @@ describe.skipIf(!url)("a switch that overlaps, fails or stops half way", () => {
       metaEvent({ messaging: [{ timestamp: when.getTime(), sender: { id: sender }, postback: { mid, payload: "reveal:auto:open" } }] });
     /** Fans that both inboxes list, by the ID each side uses. */
     function inboxes(ids: Record<string, [zernio: string, meta: string]>) {
-      const original = zernio.fetch;
-      vi.stubGlobal("fetch", async (input: string | URL, init?: RequestInit) => {
-        const target = new URL(String(input));
-        if (target.hostname === "zernio.com" && target.pathname.endsWith("/inbox/conversations"))
-          return Response.json({ data: Object.entries(ids).map(([name, [id]]) => ({
-            id: `z-${name}`, participantId: id, participantUsername: name, updatedTime: "", lastMessage: "",
-          })) });
-        if (target.pathname.endsWith("/ig1/conversations") && target.searchParams.get("fields")?.includes("participants"))
-          return Response.json({ data: Object.entries(ids).map(([name, [, id]]) => ({
-            id: `m-${name}`, participants: { data: [{ id: "ig1" }, { id, username: name }] },
-          })) });
-        return target.hostname === "zernio.com" ? original(input, init) : meta.fetch(input, init);
-      });
+      for (const [name, [z, m]] of Object.entries(ids)) {
+        zernio.state.people[name] = z;
+        meta.state.people[name] = m;
+      }
     }
 
     it("connecting again through the original login removes the Unified subscription", async () => {
@@ -396,7 +387,7 @@ describe.skipIf(!url)("a switch that overlaps, fails or stops half way", () => {
       const { original, reconnect } = originalLogin();
       await reconnect();
       expect((await account()).metaLogin).toBe("INSTAGRAM");
-      expect(meta.state.subscriptions.has("ig1")).toBe(false);
+      expect(meta.state.subscriptions.has(META_ID)).toBe(false);
       expect(original.filter((c) => c.startsWith("POST") && c.endsWith("subscribed_apps"))).toHaveLength(1);
     });
 
@@ -405,7 +396,7 @@ describe.skipIf(!url)("a switch that overlaps, fails or stops half way", () => {
       const { reconnect } = originalLogin();
       meta.state.fail = (c) => (c.method === "DELETE" ? { code: 1, status: 500 } : undefined);
       await reconnect();
-      expect(meta.state.subscriptions.has("ig1")).toBe(true);
+      expect(meta.state.subscriptions.has(META_ID)).toBe(true);
       const when = new Date();
       await viaMeta.message("mid-instagram-login", when);
       await viaMeta.message("mid-unified-login", when);
@@ -429,9 +420,9 @@ describe.skipIf(!url)("a switch that overlaps, fails or stops half way", () => {
         if (target.pathname.endsWith("/oauth/access_token"))
           return Response.json({ access_token: "short", user_id: 1, permissions: "instagram_business_basic,instagram_business_content_publish" });
         if (target.pathname.endsWith("access_token")) return Response.json({ access_token: "long", expires_in: 5_000_000 });
-        if (target.pathname.endsWith("/me")) return Response.json({ id: "scoped", user_id: "ig1", username: "shop", name: "Shop" });
+        if (target.pathname.endsWith("/me")) return Response.json({ id: "scoped", user_id: META_ID, username: "shop", name: "Shop" });
         if (target.pathname.endsWith("/messages")) {
-          meta.state.messages.push({ from: "ig1", recipient: null, message: init?.body });
+          meta.state.messages.push({ from: META_ID, recipient: null, message: init?.body });
           return Response.json({ recipient_id: "fan", message_id: "x" });
         }
         return Response.json({ success: true });
@@ -456,7 +447,9 @@ describe.skipIf(!url)("a switch that overlaps, fails or stops half way", () => {
       expect(await toMeta()).toBe("switched");
       await viaZernio.message("zernio-mid", when);
       await runJobs();
-      expect(meta.state.messages).toHaveLength(1);
+      // Only Zernio's ID for the person is known, so Zernio answers.
+      expect(zernio.state.sends).toHaveLength(1);
+      expect(meta.state.messages).toHaveLength(0);
     });
 
     it("the same on the way back", async () => {
@@ -506,7 +499,8 @@ describe.skipIf(!url)("a switch that overlaps, fails or stops half way", () => {
       expect(await toMeta()).toBe("switched");
       await metaEvent({ messaging: [{ timestamp: when.getTime(), sender: { id: "fan-other-id" }, message: { mid: "meta-mid", text: "guide" } }] });
       await runJobs();
-      expect(meta.state.messages).toHaveLength(1);
+      expect(zernio.state.sends).toHaveLength(1);
+      expect(meta.state.messages).toHaveLength(0);
     });
 
     it("finds out at the switch that the IDs are the same, and then tells people apart", async () => {

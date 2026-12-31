@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "@/app/generated/prisma/client";
 import { ALL_UNIFIED_PERMISSIONS } from "./helpers/fake-meta";
-import { BASE, HOUR, switchApp } from "./helpers/switch-app";
+import { BASE, HOUR, META_ID, switchApp } from "./helpers/switch-app";
 
 const h = vi.hoisted(() => ({
   db: undefined as unknown as PrismaClient,
@@ -71,7 +71,7 @@ describe.skipIf(!url)("moving an Instagram account between Zernio and Meta", () 
         id: "acc", provider: "META", metaLogin: "UNIFIED", metaBusinessId: "biz", publishingGranted: true,
         webhookSubscribed: true, zernioAccountId: "z1", zernioConnectionId: "zc",
       });
-      expect(meta.state.subscriptions.has("ig1")).toBe(true);
+      expect(meta.state.subscriptions.has(META_ID)).toBe(true);
       const where = { socialAccountId: "acc" };
       expect(await Promise.all([
         h.db.automation.count({ where: { ...where, isActive: true, postId: "post1" } }), h.db.linkClick.count({ where }),
@@ -102,10 +102,10 @@ describe.skipIf(!url)("moving an Instagram account between Zernio and Meta", () 
       ["wrong_account", () => { meta.state.accounts.set("ig9", { id: "ig9", username: "other" }); grant({ accounts: ["ig9"] }); }],
       ["id_mismatch", () => { meta.state.accounts.set("ig9", { id: "ig9", username: "Shop" }); grant({ accounts: ["ig9"] }); }],
       ["permissions", () => grant({ permissions: ALL_UNIFIED_PERMISSIONS.slice(0, 3) })],
-      ["profile", () => { meta.state.fail = (c) => (c.path === "/ig1" ? { code: 190 } : undefined); }],
-      ["messages_off", () => { meta.state.accounts.get("ig1")!.messagesOff = true; }],
+      ["profile", () => { meta.state.fail = (c) => (c.path === `/${META_ID}` ? { code: 190 } : undefined); }],
+      ["messages_off", () => { meta.state.accounts.get(META_ID)!.messagesOff = true; }],
       ["campaign_posts", () => { meta.state.media.clear(); }],
-      ["unexpected", () => { meta.state.fail = (c) => (/comments/.test(c.path) ? { code: 4 } : undefined); }],
+      ["unexpected", () => { meta.state.fail = (c) => (/media$/.test(c.path) ? { code: 4 } : undefined); }],
       ["comment_ids", async () => {
         await h.db.deliveryLog.create({ data: { workspaceId: "ws", automationId: "auto", socialAccountId: "acc", commenterId: "fan", commenterName: "fan", commentId: "zernio-number", commentText: "guide", status: "SENT" } });
         meta.state.media.get("post1")!.comments = [metaComment("meta-number")];
@@ -147,7 +147,7 @@ describe.skipIf(!url)("moving an Instagram account between Zernio and Meta", () 
 
     it("leaves other shared accounts alone", async () => {
       meta.state.accounts.set("ig2", { id: "ig2", username: "second" });
-      grant({ accounts: ["ig1", "ig2"] });
+      grant({ accounts: [META_ID, "ig2"] });
       expect(await toMeta()).toBe("switched");
       expect(await h.db.socialAccount.count()).toBe(1);
     });
@@ -404,7 +404,7 @@ describe.skipIf(!url)("moving an Instagram account between Zernio and Meta", () 
 
     it.each<[string, () => void | Promise<unknown>]>([
       ["not_in_zernio", () => { zernio.state.accounts = []; }],
-      ["not_in_zernio", () => { zernio.state.accounts[0].platformUserId = "ig9"; }],
+      ["not_in_zernio", () => { zernio.state.accounts[0].metadata = { instagramScopedId: "17841400000000009" }; }],
       ["zernio_health", () => { zernio.state.accounts[0].canPost = false; }],
       ["zernio_unreachable", () => { zernio.state.fail = (c) => (c.path === "/accounts" ? 500 : undefined); }],
       ["zernio_unreachable", () => { zernio.state.fail = (c) => (c.path === "/webhooks/settings" ? 500 : undefined); }],

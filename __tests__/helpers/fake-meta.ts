@@ -50,8 +50,10 @@ export function fakeMeta({ appId = "111", appSecret = "meta-secret" } = {}) {
     tokens: new Map<string, FakeToken>(),
     /** Fields each account sends to the app. */
     subscriptions: new Map<string, string[]>(),
-    /** Media id to its owner. */
-    media: new Map<string, { owner: string; caption?: string; comments?: unknown[] }>(),
+    /** Media id to its owner, and an account it was published together with. */
+    media: new Map<string, { owner: string; caption?: string; comments?: unknown[]; code?: string; at?: number; with?: string }>(),
+    /** What the inbox lists: person to their ID here. Empty means one fan. */
+    people: {} as Record<string, string>,
     followers: new Map<string, boolean>(),
     messages: [] as { from: string; recipient: unknown; message: unknown }[],
     replies: [] as { commentId: string; message: unknown }[],
@@ -70,6 +72,7 @@ export function fakeMeta({ appId = "111", appSecret = "meta-secret" } = {}) {
       state.messages = [];
       state.replies = [];
       state.published = [];
+      state.people = {};
       state.fail = () => undefined;
     },
   };
@@ -82,6 +85,11 @@ export function fakeMeta({ appId = "111", appSecret = "meta-secret" } = {}) {
   }
   const unknown = () =>
     error({ code: 100, subcode: 33, message: "Unsupported request - object does not exist or missing permissions" });
+
+  const identity = (id: string, media: { owner: string; code?: string; at?: number }) => ({
+    id, owner: { id: media.owner }, timestamp: new Date(media.at ?? Date.now()).toISOString(),
+    permalink: `https://www.instagram.com/p/${media.code ?? id}/`,
+  });
 
   function handle(input: string | URL | Request, init: RequestInit = {}): Response {
     const url = new URL(input instanceof Request ? input.url : String(input));
@@ -177,8 +185,8 @@ export function fakeMeta({ appId = "111", appSecret = "meta-secret" } = {}) {
             return Response.json({ id });
           }
           return Response.json({
-            data: [...state.media].filter(([, m]) => m.owner === node)
-              .map(([id, m]) => ({ id, caption: m.caption, media_type: "IMAGE", timestamp: new Date().toISOString() })),
+            data: [...state.media].filter(([, m]) => m.owner === node || m.with === node)
+              .map(([id, m]) => ({ ...identity(id, m), caption: m.caption, media_type: "IMAGE" })),
           });
         case "media_publish": {
           const id = `published-${state.published.length + 1}`;
@@ -191,6 +199,12 @@ export function fakeMeta({ appId = "111", appSecret = "meta-secret" } = {}) {
         case "conversations":
           if (account.messagesOff)
             return error({ status: 403, code: 200, message: "The user has disabled access to Instagram direct messages" });
+          if (Object.keys(state.people).length)
+            return Response.json({
+              data: Object.entries(state.people).map(([name, id]) => ({
+                id: `m-${name}`, participants: { data: [{ id: node, username: account.username }, { id, username: name }] },
+              })),
+            });
           return Response.json({
             data: [{
               id: "conversation-1", updated_time: new Date().toISOString(),
@@ -216,11 +230,11 @@ export function fakeMeta({ appId = "111", appSecret = "meta-secret" } = {}) {
       if (edge === "insights")
         return needs("instagram_manage_insights") ??
           Response.json({ data: String(query.metric).split(",").map((name) => ({ name, values: [{ value: 7 }] })) });
-      return Response.json({
-        id: node, owner: { id: media.owner }, timestamp: new Date().toISOString(),
-        permalink: `https://www.instagram.com/p/${node}/`,
-      });
+      return Response.json(identity(node, media));
     }
+    if (!edge && [...state.media.values()].some((m) =>
+      token.accounts.includes(m.owner) && m.comments?.some((c) => (c as { id: string }).id === node)))
+      return Response.json({ id: node });
     if (edge === "replies") {
       state.replies.push({ commentId: node, message: body.message });
       return Response.json({ id: `reply-${state.replies.length}` });

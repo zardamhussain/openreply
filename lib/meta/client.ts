@@ -765,6 +765,61 @@ export async function getAllUserMedia(
   return results.slice(0, max);
 }
 
+export interface MediaIdentity {
+  id: string;
+  permalink?: string;
+  timestamp?: string;
+  /** The account that published it. */
+  owner?: { id: string };
+}
+
+async function getWithHeader<T>(
+  credential: MetaCredential,
+  path: string,
+  params: Record<string, string>
+): Promise<T> {
+  const url = new URL(`${graphBase(credential)}/${path}`);
+  for (const [name, value] of Object.entries(params)) url.searchParams.set(name, value);
+  return handleResponse<T>(
+    await fetch(url.toString(), {
+      headers: { Authorization: `Bearer ${tokenOf(credential)}` },
+      signal: AbortSignal.timeout(20_000),
+    })
+  );
+}
+
+/** What identifies the account's posts, newest first, one page at a time. */
+export async function getMediaIdentities(
+  credential: MetaCredential,
+  after?: string
+): Promise<{ media: MediaIdentity[]; after?: string }> {
+  const page = await getWithHeader<{
+    data?: MediaIdentity[];
+    paging?: { next?: string; cursors?: { after?: string } };
+  }>(credential, `${selfPath(credential)}/media`, {
+    fields: "id,permalink,timestamp,owner",
+    limit: String(MEDIA_PAGE_SIZE),
+    ...(after ? { after } : {}),
+  });
+  return {
+    media: page.data ?? [],
+    after: page.paging?.next ? page.paging.cursors?.after : undefined,
+  };
+}
+
+export function getMediaIdentity(credential: MetaCredential, mediaId: string) {
+  return getWithHeader<MediaIdentity>(credential, encodeURIComponent(mediaId), {
+    fields: "id,permalink,timestamp,owner",
+  });
+}
+
+/** Throws when Meta does not know the comment, or it is not on this account's posts. */
+export function getCommentIdentity(credential: MetaCredential, commentId: string) {
+  return getWithHeader<{ id: string }>(credential, encodeURIComponent(commentId), {
+    fields: "id",
+  });
+}
+
 /**
  * Fetch per-media insight metrics (views, reach, saved, shares, etc.).
  *

@@ -59,6 +59,7 @@ export async function GET(request: NextRequest) {
     const connection = await canConnectInstagramAccount({
       workspaceId: state.workspaceId,
       instagramId,
+      username: userInfo.username,
     });
 
     if (!connection.allowed) {

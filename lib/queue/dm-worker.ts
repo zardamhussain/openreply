@@ -42,6 +42,8 @@ import {
   hasInstagramCredentials,
   type InstagramContext,
 } from "@/lib/instagram/provider";
+import { asZernio, idAtZernio, ownIds, whereAnyId } from "@/lib/instagram/account-ids";
+import type { SocialAccount } from "@/app/generated/prisma/client";
 import { stillUnanswered } from "@/lib/queue/provider-overlap";
 import { matchKeywords } from "@/lib/utils/keyword-matcher";
 import { reserveDMSlot, releaseDMSlot } from "@/lib/utils/rate-limiter";
@@ -277,9 +279,50 @@ async function sendRevealDirectMessage({
 }
 
 
-function connectionScope(data: DmQueueJob) {
-  return data.accountConnectionId ? { socialAccountId: data.accountConnectionId } : {};
+/**
+ * The campaigns of the job's account. A job can be older than a switch, so the
+ * account's ID in it may be the one the other provider uses.
+ */
+function connectionScope(data: Exclude<DmQueueJob, ProcessThreadsReplyJob>) {
+  return data.accountConnectionId
+    ? { socialAccountId: data.accountConnectionId }
+    : { socialAccount: whereAnyId([data.instagramAccountId]) };
 }
+
+/** Whose person and conversation IDs the job holds. */
+function sideOf(
+  data: ProcessPostbackJob | ProcessMessageJob | ProcessFollowUpJob,
+  account: SocialAccount
+): "META" | "ZERNIO" {
+  if (data.side) return data.side;
+  if ("otherSide" in data && data.otherSide) return data.otherSide.source;
+  // Queued by an older version: the account's ID in the job tells them apart.
+  if (data.instagramAccountId === account.platformUserId) return account.provider;
+  return account.provider === "META" ? "ZERNIO" : "META";
+}
+
+/**
+ * The connection that can reach the person in this job. After a switch, an ID
+ * from before it may mean nothing to the provider now in charge, so unless both
+ * are known to use the same ones, Zernio still answers the people it reported.
+ * The other way round is not possible: Meta's token is gone by then, and
+ * Zernio refuses an ID it does not know.
+ */
+function accountFor(
+  data: ProcessPostbackJob | ProcessMessageJob | ProcessFollowUpJob,
+  account: SocialAccount
+): SocialAccount {
+  return account.provider === "META" &&
+    account.zernioAccountId &&
+    account.zernioConnectionId &&
+    account.personIdsMatch !== true &&
+    sideOf(data, account) === "ZERNIO"
+    ? asZernio(account)
+    : account;
+}
+
+/** The hourly limit is Instagram's, so it is counted per account across a switch. */
+const slotKey = (account: SocialAccount) => idAtZernio(account);
 
 async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
   const {
@@ -307,9 +350,6 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
         { matchAnyPost: true },
       ],
       isActive: true,
-      socialAccount: {
-        platformUserId: instagramAccountId,
-      },
     },
     include: {
       socialAccount: true,
@@ -327,7 +367,7 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
   });
 
   for (const automation of automations) {
-    if (commenterId === automation.socialAccount.platformUserId ||
+    if (ownIds(automation.socialAccount).includes(commenterId) ||
       (commenterName && automation.socialAccount.username &&
         commenterName.trim().toLowerCase() === automation.socialAccount.username.trim().toLowerCase())) {
       continue;
@@ -560,7 +600,7 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
 
     let rateLimit;
     try {
-      rateLimit = await reserveDMSlot(instagramAccountId, requeueAttempt);
+      rateLimit = await reserveDMSlot(slotKey(automation.socialAccount), requeueAttempt);
     } catch (error) {
       await releaseWorkspaceDMReservation(
         automation.workspaceId,
@@ -666,12 +706,12 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
     try {
       claimed = await claimCommentDelivery(automation.id, commentId, "dm");
     } catch (error) {
-      if (rateLimit?.reserved) await releaseDMSlot(instagramAccountId);
+      if (rateLimit?.reserved) await releaseDMSlot(slotKey(automation.socialAccount));
       await releaseWorkspaceDMReservation(automation.workspaceId, usage.periodStart);
       throw error;
     }
     if (!claimed) {
-      if (rateLimit?.reserved) await releaseDMSlot(instagramAccountId);
+      if (rateLimit?.reserved) await releaseDMSlot(slotKey(automation.socialAccount));
       await releaseWorkspaceDMReservation(automation.workspaceId, usage.periodStart);
       continue;
     }
@@ -798,7 +838,7 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
       const sendError = classifySendError(error);
       // Retain reservations if the provider may have delivered the message.
       if (isConfirmedSendRejection(sendError)) {
-        if (rateLimit?.reserved) await releaseDMSlot(instagramAccountId);
+        if (rateLimit?.reserved) await releaseDMSlot(slotKey(automation.socialAccount));
         await releaseWorkspaceDMReservation(automation.workspaceId, usage.periodStart);
       }
       await prisma.deliveryLog.update({
@@ -913,7 +953,7 @@ async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
     .split(":");
   const fromOpeningDm = marker === "open";
 
-  const automation = await prisma.automation.findFirst({
+  const found = await prisma.automation.findFirst({
     where: { id: automationId, isActive: true, ...connectionScope(job.data) },
     include: {
       socialAccount: true,
@@ -925,13 +965,18 @@ async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
     },
   });
 
+  if (!found || !ownIds(found.socialAccount).includes(instagramAccountId)) return;
+  // Speculative, so it is not worth asking twice whether the person got the
+  // message under another ID since the account moved.
   if (
-    !automation ||
-    automation.socialAccount.platformUserId !== instagramAccountId ||
-    !hasInstagramCredentials(automation.socialAccount)
-  ) {
+    fallback &&
+    found.socialAccount.personIdsMatch !== true &&
+    sideOf(job.data, found.socialAccount) !== found.socialAccount.provider
+  )
     return;
-  }
+  const automation = { ...found, socialAccount: accountFor(job.data, found.socialAccount) };
+  if (!hasInstagramCredentials(automation.socialAccount)) return;
+  const side = sideOf(job.data, found.socialAccount);
 
   // Duplicate sends are enabled: every button tap re-sends the reveal
   // instead of only firing once per person.
@@ -1157,6 +1202,7 @@ async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
           userId,
           automationId: automation.id,
           commenterName,
+          side,
         },
         {
           delay: delayMs,
@@ -1236,6 +1282,34 @@ async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
 }
 
 /**
+ * A person gets one follow-up per campaign, counted by their ID. After a switch
+ * the same person can have another ID, so then their username is looked up too.
+ */
+async function thankedUnderOtherId(
+  automation: { id: string; socialAccount: SocialAccount },
+  userId: string,
+  name: string | null | undefined
+): Promise<boolean> {
+  const { providerChangedAt, personIdsMatch } = automation.socialAccount;
+  if (!name || !providerChangedAt || personIdsMatch === true) return false;
+  const others = await prisma.deliveryLog.findMany({
+    where: {
+      automationId: automation.id,
+      commenterId: { not: userId },
+      commenterName: { equals: name, mode: "insensitive" },
+    },
+    distinct: ["commenterId"],
+    select: { commenterId: true },
+    take: 20,
+  });
+  if (!others.length) return false;
+  const thanked = await prisma.postbackDelivery.count({
+    where: { id: { in: others.map((log) => `followup:${automation.id}:${log.commenterId}`) } },
+  });
+  return thanked > 0;
+}
+
+/**
  * Send the scheduled appreciation follow-up. Runs after its delay elapses.
  * The durable claim prevents repeat sends after queue eviction or a stalled job.
  */
@@ -1251,14 +1325,16 @@ async function processFollowUp(job: Job<ProcessFollowUpJob>): Promise<void> {
     !automation ||
     !automation.followUpEnabled ||
     !automation.followUpMessage?.trim() ||
-    automation.socialAccount.platformUserId !== instagramAccountId ||
-    !hasInstagramCredentials(automation.socialAccount)
+    !ownIds(automation.socialAccount).includes(instagramAccountId)
   ) {
     return;
   }
+  const account = accountFor(job.data, automation.socialAccount);
+  if (!hasInstagramCredentials(account)) return;
+  if (await thankedUnderOtherId(automation, userId, commenterName)) return;
 
   const operationId = `followup:${automation.id}:${userId}`;
-  const accessToken = await createInstagramContext(automation.socialAccount, operationId, job.data.conversationId);
+  const accessToken = await createInstagramContext(account, operationId, job.data.conversationId);
   const message = renderMessageWithoutLink({
     message: automation.followUpMessage,
     commenterName: commenterName ?? null,
@@ -1267,7 +1343,7 @@ async function processFollowUp(job: Job<ProcessFollowUpJob>): Promise<void> {
     operationId,
     send: () => sendDirectMessage({
       context: accessToken,
-      instagramAccountId,
+      instagramAccountId: account.platformUserId,
       userId,
       message,
     }),
@@ -1283,14 +1359,13 @@ async function processFollowUp(job: Job<ProcessFollowUpJob>): Promise<void> {
  * Dedup is per inbound message id, so each message triggers at most one reply.
  */
 async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
-  const { instagramAccountId, messageId, messageText, senderId } = job.data;
+  const { messageId, messageText, senderId } = job.data;
 
-  const automations = await prisma.automation.findMany({
+  const found = await prisma.automation.findMany({
     where: {
       ...connectionScope(job.data),
       dmTriggerEnabled: true,
       isActive: true,
-      socialAccount: { platformUserId: instagramAccountId },
     },
     include: {
       socialAccount: true,
@@ -1303,6 +1378,11 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
     orderBy: { createdAt: "asc" },
   });
 
+  const automations = found.map((automation) => ({
+    ...automation,
+    side: sideOf(job.data, automation.socialAccount),
+    socialAccount: accountFor(job.data, automation.socialAccount),
+  }));
   const dedupeId = `dm:${messageId}`;
 
   for (const automation of automations) {
@@ -1481,6 +1561,7 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
               userId: senderId,
               automationId: automation.id,
               commenterName,
+              side: automation.side,
             },
             {
               delay: Math.max(0, automation.followUpDelayMinutes ?? 0) * 60_000,
@@ -1601,8 +1682,8 @@ async function recordWorkerFailure(
           ? data.replyId
           : null;
     const account = instagramAccountId
-      ? await prisma.socialAccount.findUnique({
-          where: { platform_platformUserId: { platform: "INSTAGRAM", platformUserId: instagramAccountId } },
+      ? await prisma.socialAccount.findFirst({
+          where: { platform: "INSTAGRAM", ...whereAnyId([instagramAccountId]) },
           select: { workspaceId: true },
         })
       : threadsUserId

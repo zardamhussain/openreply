@@ -1,11 +1,12 @@
 import type { Prisma } from "@/app/generated/prisma/client";
 import { prisma } from "@/lib/db/client";
+import { whereAnyId } from "@/lib/instagram/account-ids";
 import { metaCredential } from "@/lib/instagram/context";
 import { unsubscribeInstagramAccount } from "./client";
 
 type AccountData = Omit<
   Prisma.SocialAccountUncheckedCreateInput,
-  "workspaceId" | "platformUserId" | "provider" | "webhookSubscribed"
+  "workspaceId" | "platformUserId" | "instagramId" | "zernioUserId" | "provider" | "webhookSubscribed"
 > & { metaLogin: "INSTAGRAM" | "UNIFIED" };
 
 /**
@@ -34,13 +35,15 @@ export async function saveMetaAccount({
       async (tx) => {
         await tx.$queryRaw`
           SELECT id FROM "SocialAccount"
-          WHERE platform = 'INSTAGRAM' AND "platformUserId" = ${platformUserId}
-          FOR NO KEY UPDATE`;
-        const existing = await tx.socialAccount.findUnique({
-          where: { platform_platformUserId: { platform: "INSTAGRAM", platformUserId } },
+          WHERE platform = 'INSTAGRAM'
+            AND ${platformUserId} IN ("platformUserId", "instagramId", "zernioUserId")
+          ORDER BY id FOR NO KEY UPDATE`;
+        const found = await tx.socialAccount.findMany({
+          where: { platform: "INSTAGRAM", ...whereAnyId([platformUserId]) },
         });
-        if (existing && (existing.workspaceId !== workspaceId || existing.provider !== "META"))
+        if (found.some((row) => row.workspaceId !== workspaceId || row.provider !== "META"))
           return false;
+        const existing = found[0];
 
         const webhookSubscribed = await subscribe().then(
           () => true,
@@ -54,13 +57,13 @@ export async function saveMetaAccount({
         );
         if (!existing) {
           await tx.socialAccount.create({
-            data: { ...data, webhookSubscribed, workspaceId, platformUserId, provider: "META" },
+            data: { ...data, webhookSubscribed, workspaceId, platformUserId, instagramId: platformUserId, provider: "META" },
           });
           return true;
         }
         await tx.socialAccount.update({
           where: { id: existing.id },
-          data: { ...data, webhookSubscribed },
+          data: { ...data, webhookSubscribed, instagramId: platformUserId },
         });
         // Rows from before Unified Login have no value: the original login.
         if ((existing.metaLogin ?? "INSTAGRAM") === data.metaLogin) return true;

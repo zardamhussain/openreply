@@ -352,7 +352,13 @@ describe("DM Worker — Full Pipeline", () => {
       where: {
         OR: [{ postId: "media_101" }, { matchAnyPost: true }],
         isActive: true,
-        socialAccount: { platformUserId: "ig_456" },
+        socialAccount: {
+          OR: [
+            { platformUserId: { in: ["ig_456"] } },
+            { instagramId: { in: ["ig_456"] } },
+            { zernioUserId: { in: ["ig_456"] } },
+          ],
+        },
       },
       include: {
         socialAccount: true,

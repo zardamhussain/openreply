@@ -2,6 +2,7 @@ import { prisma } from '@/lib/db/client';
 import { getDMQueue, MESSAGE_JOB_NAME, POSTBACK_JOB_NAME } from '@/lib/queue/client';
 import { parseCommentEvents, parseMessageEvents, parsePostbackEvents, parseReadEvents } from '@/lib/meta/webhook';
 import { OTHER_SIDE_DELAY_MS, sentBeforeSwitch, takeEvent } from '@/lib/queue/provider-overlap';
+import { ACCOUNT_IDS, idAtZernio, whereAnyId } from '@/lib/instagram/account-ids';
 import { applyWebhookToInbox } from '@/lib/provider-data/inbox';
 import { Prisma, AccountProvider } from '@/app/generated/prisma/client';
 
@@ -14,20 +15,23 @@ export async function processInstagramWebhook({ payload: incoming, provider, wor
   if (incoming.object !== 'instagram' || !Array.isArray(incoming.entry)) return;
   const accounts = await prisma.socialAccount.findMany({
     where: {
-      platformUserId: { in: incoming.entry.map(e => e.id) },
+      platform: 'INSTAGRAM',
+      ...whereAnyId(incoming.entry.map(e => e.id)),
       // The account's own provider, or the one it was moved away from.
-      OR: [
+      AND: { OR: [
         { provider },
         provider === 'META'
           ? { provider: 'ZERNIO', metaLogin: { not: null } }
           : { provider: 'META', zernioAccountId: { not: null } },
-      ],
+      ] },
       ...(workspaceId ? { workspaceId } : {}),
     },
-    select: { id: true, platformUserId: true, workspaceId: true, provider: true, zernioAccountId: true,
+    select: { id: true, ...ACCOUNT_IDS, workspaceId: true, provider: true, zernioAccountId: true,
       metaLogin: true, personIdsMatch: true, providerChangedAt: true },
   });
-  const accountMap = new Map(accounts.map(a => [a.platformUserId, a]));
+  // By the ID this provider uses, which may not be the one of the provider in charge.
+  const accountMap = new Map(accounts.map(a =>
+    [a.provider === provider ? a.platformUserId : provider === 'ZERNIO' ? idAtZernio(a) : a.instagramId ?? a.platformUserId, a]));
   const payload = { ...incoming, entry: incoming.entry.flatMap((entry) => {
     const account = accountMap.get(entry.id);
     if (!account) return [];
@@ -35,9 +39,10 @@ export async function processInstagramWebhook({ payload: incoming, provider, wor
     // Moved away from this provider. The DMs it sent are still in people's
     // inboxes, so a tap on one of their buttons counts. So does a message from
     // just before the switch: the provider now in charge may have reported it
-    // too early. If the two know people by different IDs, neither can be
-    // answered from here.
-    if (account.personIdsMatch === false) return [];
+    // too early.
+    // Zernio still answers the people it reported. Meta's token is gone once an
+    // account is back at Zernio, so people known only to Meta are out of reach.
+    if (provider === 'META' && account.personIdsMatch === false) return [];
     const messaging = entry.messaging?.filter(event =>
       event.postback || (event.message && sentBeforeSwitch(event.timestamp, account.providerChangedAt)));
     return messaging?.length ? [{ id: entry.id, time: entry.time, messaging }] : [];
@@ -126,6 +131,7 @@ export async function processInstagramWebhook({ payload: incoming, provider, wor
           userId: event.userId,
           payload: event.payload,
           mid: event.mid,
+          side: provider,
           ...once.data,
         },
         {
@@ -158,6 +164,7 @@ export async function processInstagramWebhook({ payload: incoming, provider, wor
           messageId: event.messageId,
           messageText: event.messageText,
           senderId: event.senderId,
+          side: provider,
           ...once.data,
         },
         {
@@ -195,9 +202,7 @@ export async function processInstagramWebhook({ payload: incoming, provider, wor
           automation: {
             isActive: true,
             openingDmEnabled: true,
-            socialAccount: {
-              platformUserId: event.instagramAccountId,
-            },
+            socialAccountId: accountMap.get(event.instagramAccountId)?.id ?? '',
           },
         },
         select: {
@@ -223,6 +228,7 @@ export async function processInstagramWebhook({ payload: incoming, provider, wor
             accountConnectionId: accountMap.get(event.instagramAccountId)?.id,
             userId: event.userId,
             payload: `reveal:${automation.id}`,
+            side: provider,
             fallback: true,
           },
           {

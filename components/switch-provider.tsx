@@ -54,6 +54,7 @@ export function SwitchProvider({
   const [movePosts, setMovePosts] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorNames, setErrorNames] = useState<string[]>([]);
   const toMeta = to === "META";
 
   useEffect(() => {
@@ -98,6 +99,7 @@ export function SwitchProvider({
     setError(
       `${t("Nothing was changed.")} ${t(explainSwitchReason(payload?.reason))}`
     );
+    setErrorNames(Array.isArray(payload?.names) ? payload.names.map(String) : []);
     setBusy(false);
   }
 
@@ -201,9 +203,18 @@ export function SwitchProvider({
       )}
 
       {error && (
-        <p role="alert" className="text-sm text-error">
-          {error}
-        </p>
+        <div role="alert" className="text-sm text-error">
+          <p>{error}</p>
+          {errorNames.length > 0 && (
+            <ul className="mt-2 list-disc space-y-1 pl-5">
+              {errorNames.map((name) => (
+                <li key={name} className="break-words">
+                  {name}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       )}
 
       <div className="flex flex-wrap gap-2">

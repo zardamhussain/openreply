@@ -17,12 +17,17 @@ export function fakeZernioApp() {
   let created = 0;
   const state = {
     calls: [] as Call[],
-    accounts: [] as { _id: string; platform: string; profileId: string; platformUserId: string; username: string; canPost?: boolean }[],
+    accounts: [] as { _id: string; platform: string; profileId: string; platformUserId: string; username: string; canPost?: boolean; metadata?: Record<string, unknown> }[],
     posts: new Map<string, ZernioPost>(),
     /** Idempotency key to the post it created. Zernio's docs: it covers drafts too. */
     keys: new Map<string, string>(),
     webhooks: [] as { _id: string; url: string }[],
+    /** By post. Zernio knows the posts that are here. */
     comments: new Map<string, unknown[]>(),
+    /** Address code and time of a post, where they matter. */
+    media: new Map<string, { code?: string; at?: number }>(),
+    /** What the inbox lists: person to their ID here. */
+    people: {} as Record<string, string>,
     sends: [] as { path: string; body: Record<string, unknown> }[],
     fail: (() => undefined) as (call: Call) => number | undefined,
     /** Do the work, but lose the answer. */
@@ -46,6 +51,8 @@ export function fakeZernioApp() {
       state.keys.clear();
       state.webhooks = [];
       state.comments.clear();
+      state.media.clear();
+      state.people = {};
       state.sends = [];
       state.fail = () => undefined;
       state.lose = () => false;
@@ -82,6 +89,15 @@ export function fakeZernioApp() {
       });
     if (path === "/accounts")
       return Response.json({ accounts: state.accounts.filter((a) => a.platform === query.platform && a.profileId === query.profileId) });
+    if (/^\/accounts\/[^/]+\/posts$/.test(path))
+      return Response.json({
+        posts: [...state.comments.keys()].map((id) => ({
+          id, message: "", mediaType: "image",
+          permalink: `https://www.instagram.com/p/${state.media.get(id)?.code ?? id}/`,
+          createdTime: new Date(state.media.get(id)?.at ?? Date.now()).toISOString(),
+        })),
+        pagination: { nextCursor: null },
+      });
     if (path === "/webhooks/settings") {
       if (method === "GET") return Response.json({ webhooks: state.webhooks });
       if (method === "POST") state.webhooks.push({ _id: `hook-${state.webhooks.length + 1}`, url: String(body.url) });
@@ -132,6 +148,10 @@ export function fakeZernioApp() {
       return Response.json({ comments: state.comments.get(postId), pagination: { hasMore: false } });
     }
     if (path.startsWith("/inbox/")) {
+      if (method === "GET" && path === "/inbox/conversations" && Object.keys(state.people).length)
+        return Response.json({ data: Object.entries(state.people).map(([name, id]) => ({
+          id: `z-${name}`, participantId: id, participantUsername: name, updatedTime: "", lastMessage: "",
+        })) });
       if (method === "GET") return Response.json({ data: [], messages: [], conversations: [] });
       state.sends.push({ path, body });
       return Response.json({ messageId: "m", data: { messageId: "m" } });

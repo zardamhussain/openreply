@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
+import { idAtZernio } from '@/lib/instagram/account-ids';
 import type { parseCommentEvents } from '@/lib/meta/webhook';
 
 type InstagramPayload = Parameters<typeof parseCommentEvents>[0];
@@ -32,6 +33,7 @@ const envelopeSchema = z.object({
 export type ZernioEventAccount = {
   zernioAccountId: string | null;
   platformUserId: string;
+  zernioUserId?: string | null;
   username: string;
 };
 
@@ -50,7 +52,7 @@ export function normalizeZernioEvent({ payload, account }: {
   if (!parsed.success || parsed.data.account.id !== account.zernioAccountId) return null;
   if (parsed.data.account.platform !== 'instagram') return null;
   const { event, comment, message, metadata, conversation, statusAt } = parsed.data;
-  const entry: InstagramPayload['entry'][number] = { id: account.platformUserId, time: Date.now() };
+  const entry: InstagramPayload['entry'][number] = { id: idAtZernio(account), time: Date.now() };
   if (event === 'comment.received' && comment) {
     if (comment.author.isOwnAccount === true || comment.author.username?.trim().toLowerCase() === account.username.trim().toLowerCase()) return null;
     entry.changes = [{ field: 'comments', value: { id: comment.id, text: comment.text, from: comment.author, media: { id: comment.platformPostId } } }];

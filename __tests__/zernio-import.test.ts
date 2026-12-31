@@ -11,10 +11,11 @@ vi.mock('@/lib/zernio/route-handler', () => ({
 vi.mock('@/lib/zernio/load-connection', () => ({ loadConnection: async () => ({ apiKey: 'key', id: 'zc_1', profileId: 'profile', webhookId: 'hook' }) }));
 vi.mock('@/lib/meta/oauth', () => ({ decryptToken: (token: string) => token }));
 vi.mock('@/lib/zernio/manage-remote', () => ({ listZernioAccounts: async () => [{ id: 'remote', platformUserId: 'ig', username: 'ours', name: null }] }));
+vi.mock('@/lib/zernio/learn-instagram-ids', () => ({ learnInstagramIds: async () => {} }));
 vi.mock('@/lib/zernio/lock-connection', () => ({
   withConnectionLock: async (_workspaceId: string, action: (tx: unknown) => Promise<void>) => action({
     zernioConnection: { findFirst: mocks.current, findUnique: mocks.current },
-    socialAccount: { findUnique: mocks.existing, create: mocks.create, updateMany: mocks.updateMany },
+    socialAccount: { findFirst: async () => null, findMany: async () => [await mocks.existing()].filter(Boolean), create: mocks.create, updateMany: mocks.updateMany },
   }),
 }));
 import { POST } from '@/app/api/zernio/accounts/route';
