@@ -3,6 +3,7 @@ import type { StaticMessageKey } from "@/lib/i18n";
 /**
  * Why an account was not moved. Every one of these is raised before anything
  * is saved, or after everything done so far was undone.
+ * Posts that Zernio may have changed are put back by the worker.
  */
 export const SWITCH_REASONS = {
   denied: "The login at Meta was cancelled.",
@@ -24,12 +25,12 @@ export const SWITCH_REASONS = {
   posts_waiting:
     "Posts are waiting on Zernio’s schedule. Start again and agree to move them, or cancel them first.",
   posts_busy:
-    "A post is being published, or is due in the next 10 minutes. Wait until it is out, then try again.",
+    "A post is being published, is due in the next 10 minutes, or is still being checked after an earlier switch. Wait up to 15 minutes, then try again.",
   posts_unsupported:
     "A scheduled post cannot be published through the new connection. Edit or cancel it, then try again.",
   posts_too_many: "More than 20 posts are waiting on Zernio’s schedule. Cancel some or wait until they are out.",
   zernio_schedule:
-    "Zernio did not confirm that a waiting post was taken off its schedule. Check that post in Posts and in Zernio, then try again.",
+    "Zernio did not confirm that a waiting post was taken off its schedule. OpenReply checks it there and puts it back by itself. Try again in 15 minutes.",
   not_in_zernio:
     "Zernio no longer has this account. Connect it in Zernio again, then come back.",
   zernio_health: "Zernio cannot publish to this account right now. Reconnect it in Zernio, then try again.",

@@ -157,7 +157,7 @@ export function InstagramConnectNotice() {
     const reason = searchParams.get("reason");
     const names = searchParams.getAll("name");
     return (
-      <Notice tone="error" title={t("Not switched. Zernio is still in charge.")}>
+      <Notice tone="error" title={t(reason === "changed" ? "The account was not switched." : "Not switched. Zernio is still in charge.")}>
         <p>{t(explainSwitchReason(reason))}</p>
         {names.length > 0 && <NameList names={names} />}
       </Notice>

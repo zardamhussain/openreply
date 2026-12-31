@@ -590,10 +590,10 @@
   "The new connection numbers comments differently, so comments that already got an answer could get a second one.": "A nova conexão numera os comentários de outra forma, então comentários já respondidos poderiam receber uma segunda resposta.",
   "Meta did not agree to send new comments and messages to OpenReply. Try again in a few minutes.": "A Meta não aceitou enviar novos comentários e mensagens ao OpenReply. Tente de novo em alguns minutos.",
   "Posts are waiting on Zernio’s schedule. Start again and agree to move them, or cancel them first.": "Há publicações aguardando na programação do Zernio. Comece de novo e aceite movê-las, ou cancele-as antes.",
-  "A post is being published, or is due in the next 10 minutes. Wait until it is out, then try again.": "Uma publicação está saindo agora ou sai nos próximos 10 minutos. Espere ela sair e tente de novo.",
+  "A post is being published, is due in the next 10 minutes, or is still being checked after an earlier switch. Wait up to 15 minutes, then try again.": "Uma publicação está saindo agora, sai nos próximos 10 minutos ou ainda está sendo verificada depois de uma troca anterior. Espere até 15 minutos e tente de novo.",
   "A scheduled post cannot be published through the new connection. Edit or cancel it, then try again.": "Uma publicação programada não pode ser feita pela nova conexão. Edite ou cancele essa publicação e tente de novo.",
   "More than 20 posts are waiting on Zernio’s schedule. Cancel some or wait until they are out.": "Mais de 20 publicações aguardam na programação do Zernio. Cancele algumas ou espere que saiam.",
-  "Zernio did not confirm that a waiting post was taken off its schedule. Check that post in Posts and in Zernio, then try again.": "O Zernio não confirmou que uma publicação em espera saiu da programação. Confira-a em Publicações e no Zernio e tente de novo.",
+  "Zernio did not confirm that a waiting post was taken off its schedule. OpenReply checks it there and puts it back by itself. Try again in 15 minutes.": "O Zernio não confirmou que uma publicação em espera saiu da programação. O OpenReply verifica lá e a coloca de volta sozinho. Tente de novo em 15 minutos.",
   "Zernio no longer has this account. Connect it in Zernio again, then come back.": "O Zernio não tem mais esta conta. Conecte-a de novo no Zernio e volte aqui.",
   "Zernio cannot publish to this account right now. Reconnect it in Zernio, then try again.": "O Zernio não consegue publicar nesta conta agora. Reconecte-a no Zernio e tente de novo.",
   "Zernio did not answer. Try again in a few minutes.": "O Zernio não respondeu. Tente de novo em alguns minutos.",
@@ -626,5 +626,7 @@
   "Switch back to Zernio": "Voltar para o Zernio",
   "Connected through Meta": "Conectado pela Meta",
   "This account is already connected through Zernio": "Esta conta já está conectada pelo Zernio",
-  "Nothing was changed. To run it through your own Meta app, press “Switch to Meta” on the account below. Its campaigns and logs stay.": "Nada foi alterado. Para usá-la com seu próprio app da Meta, clique em “Trocar para a Meta” na conta abaixo. As campanhas e os registros são mantidos."
+  "Nothing was changed. To run it through your own Meta app, press “Switch to Meta” on the account below. Its campaigns and logs stay.": "Nada foi alterado. Para usá-la com seu próprio app da Meta, clique em “Trocar para a Meta” na conta abaixo. As campanhas e os registros são mantidos.",
+  "Every Instagram account you share in Meta’s login is connected to the current workspace, “{workspace}”. Share only the accounts that belong in it.": "Todas as contas do Instagram que você compartilhar no login da Meta são conectadas ao espaço de trabalho atual, “{workspace}”. Compartilhe só as contas que pertencem a ele.",
+  "The account was not switched.": "A conta não foi trocada."
 }

@@ -590,10 +590,10 @@
   "The new connection numbers comments differently, so comments that already got an answer could get a second one.": "Новое подключение нумерует комментарии иначе, поэтому комментарии, на которые уже ответили, могли бы получить второй ответ.",
   "Meta did not agree to send new comments and messages to OpenReply. Try again in a few minutes.": "Meta не согласилась отправлять новые комментарии и сообщения в OpenReply. Попробуйте снова через несколько минут.",
   "Posts are waiting on Zernio’s schedule. Start again and agree to move them, or cancel them first.": "В расписании Zernio есть ожидающие посты. Начните заново и согласитесь перенести их или сначала отмените их.",
-  "A post is being published, or is due in the next 10 minutes. Wait until it is out, then try again.": "Пост публикуется сейчас или выйдет в ближайшие 10 минут. Дождитесь публикации и попробуйте снова.",
+  "A post is being published, is due in the next 10 minutes, or is still being checked after an earlier switch. Wait up to 15 minutes, then try again.": "Пост публикуется сейчас, выйдет в ближайшие 10 минут или ещё проверяется после прошлого переключения. Подождите до 15 минут и попробуйте снова.",
   "A scheduled post cannot be published through the new connection. Edit or cancel it, then try again.": "Запланированный пост нельзя опубликовать через новое подключение. Измените или отмените его и попробуйте снова.",
   "More than 20 posts are waiting on Zernio’s schedule. Cancel some or wait until they are out.": "В расписании Zernio ожидает больше 20 постов. Отмените часть или дождитесь их публикации.",
-  "Zernio did not confirm that a waiting post was taken off its schedule. Check that post in Posts and in Zernio, then try again.": "Zernio не подтвердил, что ожидающий пост снят с расписания. Проверьте этот пост в разделе «Посты» и в Zernio, затем попробуйте снова.",
+  "Zernio did not confirm that a waiting post was taken off its schedule. OpenReply checks it there and puts it back by itself. Try again in 15 minutes.": "Zernio не подтвердил, что ожидающий пост снят с расписания. OpenReply сам проверит его там и вернёт в расписание. Попробуйте снова через 15 минут.",
   "Zernio no longer has this account. Connect it in Zernio again, then come back.": "В Zernio больше нет этого аккаунта. Подключите его в Zernio снова и вернитесь.",
   "Zernio cannot publish to this account right now. Reconnect it in Zernio, then try again.": "Zernio сейчас не может публиковать в этот аккаунт. Переподключите его в Zernio и попробуйте снова.",
   "Zernio did not answer. Try again in a few minutes.": "Zernio не ответил. Попробуйте снова через несколько минут.",
@@ -626,5 +626,7 @@
   "Switch back to Zernio": "Вернуть на Zernio",
   "Connected through Meta": "Подключён через Meta",
   "This account is already connected through Zernio": "Этот аккаунт уже подключён через Zernio",
-  "Nothing was changed. To run it through your own Meta app, press “Switch to Meta” on the account below. Its campaigns and logs stay.": "Ничего не изменено. Чтобы перевести его на своё приложение Meta, нажмите «Переключить на Meta» у этого аккаунта ниже. Кампании и журналы сохранятся."
+  "Nothing was changed. To run it through your own Meta app, press “Switch to Meta” on the account below. Its campaigns and logs stay.": "Ничего не изменено. Чтобы перевести его на своё приложение Meta, нажмите «Переключить на Meta» у этого аккаунта ниже. Кампании и журналы сохранятся.",
+  "Every Instagram account you share in Meta’s login is connected to the current workspace, “{workspace}”. Share only the accounts that belong in it.": "Все аккаунты Instagram, которыми вы поделитесь при входе в Meta, подключатся к текущему рабочему пространству «{workspace}». Выбирайте только те аккаунты, которые к нему относятся.",
+  "The account was not switched.": "Аккаунт не переключён."
 }

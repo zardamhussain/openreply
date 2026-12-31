@@ -316,6 +316,11 @@ export default function SettingsPage() {
             {t("Connect using your own Meta app")}
           </a>
         </div>
+        {data?.workspace && (
+          <p className="mt-3 text-sm text-muted">
+            {t("Every Instagram account you share in Meta’s login is connected to the current workspace, “{workspace}”. Share only the accounts that belong in it.", { workspace: data.workspace.name })}
+          </p>
+        )}
       </section>
 
       <section className="panel rounded p-4 sm:p-6">

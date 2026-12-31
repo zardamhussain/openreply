@@ -216,7 +216,7 @@ On the same page, add exactly this as the redirect URL, with your own domain:
 https://your-app.vercel.app/api/instagram/unified/callback
 ```
 
-No trailing slash. If it is missing or different, Meta refuses the login. Users connect in OpenReply under Settings with **Connect using your own Meta app**, and one login connects every Instagram account they share there.
+No trailing slash. If it is missing or different, Meta refuses the login. Users connect in OpenReply under Settings with **Connect using your own Meta app**, and one login connects every Instagram account they share there to the workspace they are in. With one workspace per client, share only that client's accounts. An account that is already in another workspace is left alone.
 
 ### Step 8: Configure the webhook
 
@@ -278,7 +278,7 @@ An app whose dashboard shows **API setup with Instagram login** can keep using i
 - The redirect is `https://your-app.vercel.app/api/instagram/callback`, under Set up Instagram business login.
 - Steps 6, 8 and 9 are the same. "Insufficient Developer Role" on the login screen means the tester invite was not accepted.
 - If the login works but every call then fails with `Unsupported request - method type: get [code=100, type=IGApiException]`, the account has no role on the app either.
-- If both logins are set up, `/api/instagram/connect?login=instagram` still opens this one.
+- If both logins are set up, `/api/instagram/connect?login=instagram` still opens this one. Whichever login was used last sends the events: OpenReply removes the other one's webhook, and answers a message once if Meta still reports it twice.
 
 ### Moving an account from Zernio to your Meta app
 
@@ -292,7 +292,35 @@ OpenReply checks that it is the same Instagram account, that all five permission
 
 Posts are never published twice: a post waiting at Zernio is taken off its schedule before OpenReply publishes it, and a switch is refused while a post is being published or is due within 10 minutes. The taken posts stay in Zernio as drafts; do not publish them there.
 
-**Switch back to Zernio** on the same account undoes it. Keep the account connected in Zernio for that, and keep Zernio's own automations off. After switching back, Meta still reports button taps, so buttons in DMs already sent keep working.
+Before the first request to Zernio, OpenReply saves which posts it is about to move. If the switch then fails, or the server stops in the middle, the worker reads each of those posts at Zernio and puts back the ones that were taken off. This usually takes 6 to 12 minutes, and longer while Zernio is unreachable. Until then another switch is refused. So keep the worker running, and look at **Posts** after a failed switch.
+
+If a switch stops late, Meta may go on sending events for the account. OpenReply ignores them while the account runs through Zernio.
+
+**Switch back to Zernio** on the same account undoes it. Keep the account connected in Zernio for that, and keep Zernio's own automations off. After switching back, Meta still reports button taps, so buttons in DMs already sent keep working. Posts that Zernio still has as drafts are scheduled there again; the others are handed to Zernio as new posts.
+
+A tap that only the previous connection reports is answered about 10 seconds later, because OpenReply first waits for the connection in charge. The same goes for a DM sent in the moment of the switch.
+
+#### Check the first account you switch
+
+Zernio and Meta should know a person by the same ID. OpenReply compares the usernames that both inboxes list. While it does not know, it treats the same tap or keyword at the same moment as one event, so nobody gets two answers. After the switch, run this on the database:
+
+```sql
+SELECT username, provider, "personIdsMatch" FROM "SocialAccount" WHERE "zernioAccountId" IS NOT NULL;
+```
+
+- `true`: nothing to do.
+- empty: not known yet. From a second Instagram account, tap a button in a DM that Zernio sent before the switch, wait a minute, and run it again. You should have received one answer. If it is still empty, look at who reported the tap:
+
+  ```sql
+  SELECT "createdAt", payload #>> '{entry,0,messaging,0,sender,id}' AS person,
+         payload #>> '{entry,0,messaging,0,postback,mid}' AS message
+  FROM "WebhookEvent"
+  WHERE payload #> '{entry,0,messaging,0,postback}' IS NOT NULL
+  ORDER BY "createdAt" DESC LIMIT 5;
+  ```
+
+  Two rows with the same person: the IDs match. Two rows with different people for your one tap: they do not. One row: only one side reports such taps, so nothing can be answered twice.
+- `false`: the IDs differ. OpenReply then ignores what the previous connection reports. If a button in a DM from before the switch no longer answers, the person has to comment or write the keyword again.
 
 ## The Threads app
 

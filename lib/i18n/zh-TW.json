@@ -590,10 +590,10 @@
   "The new connection numbers comments differently, so comments that already got an answer could get a second one.": "新連線的留言編號方式不同，因此已回覆過的留言可能會再次收到回覆。",
   "Meta did not agree to send new comments and messages to OpenReply. Try again in a few minutes.": "Meta 未同意將新的留言與訊息傳送給 OpenReply。請幾分鐘後再試。",
   "Posts are waiting on Zernio’s schedule. Start again and agree to move them, or cancel them first.": "Zernio 的排程中仍有等待發布的貼文。請重新開始並同意移動它們，或先取消它們。",
-  "A post is being published, or is due in the next 10 minutes. Wait until it is out, then try again.": "有貼文正在發布，或將在 10 分鐘內發布。請等它發布後再試一次。",
+  "A post is being published, is due in the next 10 minutes, or is still being checked after an earlier switch. Wait up to 15 minutes, then try again.": "有貼文正在發布、將在 10 分鐘內發布，或在先前的切換後仍在檢查中。請等待最多 15 分鐘，然後再試一次。",
   "A scheduled post cannot be published through the new connection. Edit or cancel it, then try again.": "有已排程的貼文無法透過新連線發布。請編輯或取消它，然後再試一次。",
   "More than 20 posts are waiting on Zernio’s schedule. Cancel some or wait until they are out.": "Zernio 的排程中有超過 20 篇貼文等待發布。請取消部分貼文，或等它們發布。",
-  "Zernio did not confirm that a waiting post was taken off its schedule. Check that post in Posts and in Zernio, then try again.": "Zernio 未確認已將等待中的貼文移出排程。請在「貼文」和 Zernio 中檢查該貼文，然後再試一次。",
+  "Zernio did not confirm that a waiting post was taken off its schedule. OpenReply checks it there and puts it back by itself. Try again in 15 minutes.": "Zernio 未確認已將等待中的貼文移出排程。OpenReply 會自動到 Zernio 檢查並將它放回排程。請在 15 分鐘後再試一次。",
   "Zernio no longer has this account. Connect it in Zernio again, then come back.": "Zernio 已沒有這個帳號。請先在 Zernio 重新連接，再回到這裡。",
   "Zernio cannot publish to this account right now. Reconnect it in Zernio, then try again.": "Zernio 目前無法發布到此帳號。請在 Zernio 重新連接後再試一次。",
   "Zernio did not answer. Try again in a few minutes.": "Zernio 沒有回應。請幾分鐘後再試。",
@@ -626,5 +626,7 @@
   "Switch back to Zernio": "切換回 Zernio",
   "Connected through Meta": "透過 Meta 連接",
   "This account is already connected through Zernio": "此帳號已透過 Zernio 連接",
-  "Nothing was changed. To run it through your own Meta app, press “Switch to Meta” on the account below. Its campaigns and logs stay.": "未做任何變更。若要改用您自己的 Meta 應用程式，請在下方帳號按「切換到 Meta」。活動與記錄都會保留。"
+  "Nothing was changed. To run it through your own Meta app, press “Switch to Meta” on the account below. Its campaigns and logs stay.": "未做任何變更。若要改用您自己的 Meta 應用程式，請在下方帳號按「切換到 Meta」。活動與記錄都會保留。",
+  "Every Instagram account you share in Meta’s login is connected to the current workspace, “{workspace}”. Share only the accounts that belong in it.": "您在 Meta 登入時分享的每個 Instagram 帳號，都會連接到目前的工作區「{workspace}」。請只分享屬於這個工作區的帳號。",
+  "The account was not switched.": "帳號未切換。"
 }
