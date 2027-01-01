@@ -9,14 +9,17 @@ import { getMediaInsights } from "@/lib/instagram/read-analytics";
 import {
   MetaApiError,
   PermissionError,
+  TokenExpiredError,
   type InstagramMediaInsights,
 } from "@/lib/meta/client";
+
+import { MAX_AGE_MS } from "@/lib/provider-data/freshness";
 
 const minute = 60000;
 const later = (minutes: number) => new Date(Date.now() + minutes * minute);
 const backoff = (n: number) => Math.min(1440, 2 ** Math.min(n, 11));
 export function shortcode(url: string) {
-  return /^https:\/\/(?:www\.)?instagram\.com\/reel\/([\w-]{1,64})\/?(?:[?#][^\s]*)?$/.exec(
+  return /^https:\/\/(?:www\.)?instagram\.com\/(?:p|reels?)\/([\w-]{1,64})\/?(?:[?#][^\s]*)?$/.exec(
     url,
   )?.[1];
 }
@@ -28,79 +31,163 @@ type Snapshot = {
 const count = (v?: number) => (Number.isSafeInteger(v) && v! >= 0 ? v! : null);
 type Listings = Map<string, ReturnType<typeof getAllUserMedia>>;
 
-async function readReel(code: string, old?: ReelTracker, listings?: Listings) {
-  const workspaceId = process.env.REEL_WORKSPACE_ID;
-  if (!workspaceId) throw Error();
-  const accounts = await prisma.socialAccount.findMany({
-    where: { workspaceId, platform: "INSTAGRAM", id: old?.account },
-    orderBy: { id: "asc" },
-  });
-  let failed = false;
-  for (const account of accounts) {
-    if (!hasInstagramCredentials(account)) continue;
-    try {
-      const context = await createInstagramContext(account);
-      // Share the account listing only within this sweep. A manual refresh always reads anew.
-      const listing = listings?.get(account.id) ?? getAllUserMedia({ context });
-      listings?.set(account.id, listing);
-      const post = (await listing).find(
-        (p) =>
-          p.media_product_type === "REELS" &&
-          shortcode(p.permalink ?? "") === code &&
-          (!old || old.post === p.id),
-      );
-      if (!post || !/^[\w-]+$/.test(post.id)) continue;
-      let insights: InstagramMediaInsights = {};
-      let error = "";
-      const metrics = ["views", "shares", "saved", "likes", "comments"];
-      const query = (metrics: string[]) =>
-        getMediaInsights({ context, mediaId: post.id, metrics });
-      try {
-        try {
-          insights = await query([...metrics, "reposts"]);
-        } catch (e) {
-          if (!(e instanceof MetaApiError && e.code === 100)) throw e;
-          insights = await query(metrics);
-        }
-      } catch (e) {
-        error =
-          context.provider === "ZERNIO"
-            ? "Check Zernio analytics access and sync"
-            : e instanceof PermissionError
-              ? "Reconnect Instagram with insights permission"
-              : "Instagram insights unavailable";
-      }
-      const counts = {
-        views: count(insights.views),
-        likes: count(insights.likes ?? post.like_count),
-        comments: count(insights.comments ?? post.comments_count),
-        shares: count(insights.shares),
-        reposts: count(insights.reposts),
-        saves: count(insights.saved),
-      };
-      const published =
-        old?.published ?? new Date(Date.parse(post.timestamp) || Date.now());
-      const snapshot: Snapshot = { synced: Date.now(), counts, error };
-      return {
-        id: code,
-        account: account.id,
-        post: post.id,
-        published,
-        ...schedule(snapshot, published, old),
-      };
-    } catch {
-      failed = true;
-    }
+export class ReelError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
   }
-  if (!old) throw Error(failed ? "provider" : "missing");
-  return schedule(
-    {
-      ...JSON.parse(old.snapshot),
-      error: "Cannot access Reel. Check the connected account.",
-    },
-    old.published,
-    old,
+}
+const unverified = () =>
+  new ReelError(
+    422,
+    "Could not verify this Instagram post or Reel. Refresh the connected account’s Instagram overview and retry.",
   );
+const disconnected = () =>
+  new ReelError(404, "This Instagram account is not connected to OpenReply.");
+const expired = () =>
+  new ReelError(403, "Instagram authorization expired. Reconnect the account.");
+function providerError(e: unknown) {
+  if (e instanceof ReelError) return e;
+  if (e instanceof TokenExpiredError) return expired();
+  if (
+    e instanceof PermissionError ||
+    (e instanceof MetaApiError && e.code === 403)
+  )
+    return new ReelError(
+      403,
+      "Instagram permission denied. Check the connected account’s permissions.",
+    );
+  return new ReelError(502, "Instagram provider unavailable. Try again later.");
+}
+
+const postTypes = ["REELS", "FEED", "VIDEO", "IMAGE", "CAROUSEL_ALBUM"];
+type Match = { account: string; post: string };
+// The workspace bounds the lookup. Only the requested permalink can identify
+// a candidate, never an account list or a caller-supplied account ID.
+async function resolveReel(code: string): Promise<Match> {
+  const workspaceId = process.env.REEL_WORKSPACE_ID;
+  if (!workspaceId) throw unverified();
+  const permalinks = ["p", "reel", "reels"].flatMap((kind) =>
+    ["www.", ""].flatMap((prefix) => {
+      const base = `https://${prefix}instagram.com/${kind}/${code}`;
+      return [base, base + "/"];
+    }),
+  );
+  const matches = await prisma.$queryRaw<Match[]>`
+ SELECT DISTINCT s."socialAccountId" AS account, p->>'id' AS post
+ FROM "ProviderSnapshot" s
+ CROSS JOIN LATERAL jsonb_array_elements(s.data->'posts') p
+ WHERE s."workspaceId"=${workspaceId} AND s.kind='overview'
+ AND s."fetchedAt" > ${new Date(Date.now() - MAX_AGE_MS.overview)}
+ AND (s."invalidatedAt" IS NULL OR s."invalidatedAt"<s."fetchedAt")
+ AND s."errorCode" IS NULL AND (p->>'mediaType') = ANY(${postTypes}::text[])
+ AND split_part(split_part(p->>'permalink','?',1),'#',1)
+ COLLATE "C" = ANY(${permalinks}::text[])
+ LIMIT 2`;
+  if (matches.length !== 1 || !matches[0].account || !matches[0].post)
+    throw unverified();
+  return matches[0];
+}
+
+async function connectedAccount(id: string) {
+  const workspaceId = process.env.REEL_WORKSPACE_ID;
+  if (!workspaceId || !id) throw unverified();
+  const account = await prisma.socialAccount.findFirst({
+    where: { id, workspaceId, platform: "INSTAGRAM" },
+  });
+  if (
+    !account ||
+    !hasInstagramCredentials(account) ||
+    (account.provider === "ZERNIO" && !account.zernioConnectionId)
+  )
+    throw disconnected();
+  if (
+    account.provider === "META" &&
+    account.tokenExpiresAt &&
+    account.tokenExpiresAt.getTime() <= Date.now()
+  )
+    throw expired();
+  return account;
+}
+
+async function verifyPost(code: string, match: Match, listings?: Listings) {
+  try {
+    const account = await connectedAccount(match.account);
+    const context = await createInstagramContext(account);
+    // Share the account listing only within this sweep. A manual refresh always reads anew.
+    const listing = listings?.get(account.id) ?? getAllUserMedia({ context });
+    listings?.set(account.id, listing);
+    const post = (await listing).find(
+      (p) =>
+        postTypes.includes(p.media_product_type ?? p.media_type) &&
+        shortcode(p.permalink ?? "") === code &&
+        match.post === p.id,
+    );
+    if (!post || !/^[\w-]+$/.test(post.id)) throw unverified();
+    return { context, post };
+  } catch (e) {
+    throw providerError(e);
+  }
+}
+
+async function readReel(
+  code: string,
+  match: Match,
+  old?: ReelTracker,
+  listings?: Listings,
+) {
+  try {
+    const { context, post } = await verifyPost(code, match, listings);
+    let insights: InstagramMediaInsights = {};
+    let error = "";
+    const metrics = ["views", "shares", "saved", "likes", "comments"];
+    const query = (metrics: string[]) =>
+      getMediaInsights({ context, mediaId: post.id, metrics });
+    try {
+      try {
+        insights = await query([...metrics, "reposts"]);
+      } catch (e) {
+        if (!(e instanceof MetaApiError && e.code === 100)) throw e;
+        insights = await query(metrics);
+      }
+    } catch (e) {
+      if (e instanceof TokenExpiredError) throw e;
+      error =
+        e instanceof PermissionError
+          ? context.provider === "ZERNIO"
+            ? "Check Zernio analytics access and sync"
+            : "Reconnect Instagram with insights permission"
+          : providerError(e).message;
+    }
+    const counts = {
+      views: count(insights.views),
+      likes: count(insights.likes ?? post.like_count),
+      comments: count(insights.comments ?? post.comments_count),
+      shares: count(insights.shares),
+      reposts: count(insights.reposts),
+      saves: count(insights.saved),
+    };
+    const published =
+      old?.published ?? new Date(Date.parse(post.timestamp) || Date.now());
+    const snapshot: Snapshot = { synced: Date.now(), counts, error };
+    return {
+      id: code,
+      account: match.account,
+      post: post.id,
+      published,
+      ...schedule(snapshot, published, old),
+    };
+  } catch (e) {
+    const failure = providerError(e);
+    if (!old) throw failure;
+    return schedule(
+      { ...JSON.parse(old.snapshot), error: failure.message },
+      old.published,
+      old,
+    );
+  }
 }
 function schedule(value: Snapshot, published: Date, old?: ReelTracker) {
   const age = (Date.now() - published.getTime()) / minute;
@@ -146,36 +233,35 @@ export async function track(link: Link, action: "link" | "read" | "refresh") {
       where: link,
       include: { tracker: true },
     });
-    if (!bound) throw Error("missing");
+    if (!bound) throw new ReelError(404, "Instagram link not found.");
+    await connectedAccount(bound.tracker.account);
     return snapshot(
       link,
       action === "refresh" ? await poll(bound.tracker) : bound.tracker,
     );
   }
+  const match = await resolveReel(link.code);
   let tracker = await prisma.reelTracker.findUnique({
     where: { id: link.code },
   });
-  if (
-    tracker &&
-    !(await prisma.socialAccount.findFirst({
-      where: {
-        id: tracker.account,
-        workspaceId: process.env.REEL_WORKSPACE_ID,
-        platform: "INSTAGRAM",
-      },
-    }))
-  )
-    throw Error("missing");
   if (!tracker) {
-    const initial = await readReel(link.code);
-    if (!("account" in initial)) throw Error();
+    const initial = await readReel(link.code, match);
+    if (!("account" in initial)) throw unverified();
     tracker = await prisma.reelTracker.upsert({
       where: { id: link.code },
       create: initial,
       update: {},
     });
+  } else {
+    await verifyPost(link.code, match);
   }
-  await prisma.reelBinding.create({ data: link });
+  if (tracker.account !== match.account || tracker.post !== match.post)
+    throw unverified();
+  await prisma.reelBinding.upsert({
+    where: link,
+    create: link,
+    update: {},
+  });
   return snapshot(link, tracker);
 }
 async function poll(t: ReelTracker, listings?: Listings) {
@@ -191,7 +277,7 @@ async function poll(t: ReelTracker, listings?: Listings) {
     data: { lease },
   });
   if (!claim.count) throw Error();
-  const next = await readReel(t.id, t, listings);
+  const next = await readReel(t.id, t, t, listings);
   return prisma.reelTracker.update({
     where: { ...where, lease },
     data: {

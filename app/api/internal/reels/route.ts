@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { z } from "zod";
-import { shortcode, track, unlink } from "@/lib/polling/reels";
+import { ReelError, shortcode, track, unlink } from "@/lib/polling/reels";
 
 const input = z.object({
   action: z.enum(["read", "link", "refresh", "unlink"]),
@@ -30,8 +30,11 @@ export async function POST(req: Request) {
     }
     return Response.json(await track(link, action));
   } catch (e) {
-    return new Response(null, {
-      status: e instanceof Error && e.message === "missing" ? 404 : 503,
-    });
+    if (e instanceof ReelError)
+      return Response.json({ error: e.message }, { status: e.status });
+    return Response.json(
+      { error: "Instagram tracking is temporarily unavailable." },
+      { status: 503 },
+    );
   }
 }

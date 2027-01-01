@@ -109,7 +109,7 @@ export async function getUserMedia({
           : "IMAGE",
     media_product_type:
       p.permalink &&
-      /^https:\/\/(?:www\.)?instagram\.com\/reel\//.test(p.permalink)
+      /^https:\/\/(?:www\.)?instagram\.com\/reels?\//.test(p.permalink)
         ? "REELS"
         : undefined,
     like_count: p.likeCount,
