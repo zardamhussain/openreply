@@ -707,3 +707,25 @@ model ScheduledPostTarget {
   @@index([campaignStatus, nextAttemptAt])
   @@index([providerPostId])
 }
+
+model ReelTracker {
+  id String @id
+  account String
+  post String
+  published DateTime
+  snapshot String
+  due DateTime
+  lease DateTime?
+  failures Int @default(0)
+  revision Int @default(1)
+  links ReelBinding[]
+  @@index([due])
+}
+
+model ReelBinding {
+  id String @id
+  media String
+  code String
+  tracker ReelTracker @relation(fields:[code], references:[id], onDelete:Cascade)
+  @@index([code])
+}

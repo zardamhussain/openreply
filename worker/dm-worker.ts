@@ -1,3 +1,4 @@
+import { sweepReels } from "@/lib/polling/reels";
 import { createDMWorker } from "@/lib/queue/dm-worker";
 import { recordWorkerHeartbeat } from "@/lib/ops/worker-health";
 import { reconcileComments } from "@/lib/polling/comment-reconciler";
@@ -67,6 +68,10 @@ async function sweep() {
 setTimeout(() => void attachNextReels().then(sweep), 10_000);
 const nextReelTimer = setInterval(() => void attachNextReels(), NEXT_REEL_INTERVAL_MS);
 const sweepTimer = setInterval(() => void sweep(), SWEEP_INTERVAL_MS);
+const reelTimer = setInterval(
+  () => void sweepReels().catch(() => console.warn("Reel sweep failed")),
+  SWEEP_INTERVAL_MS,
+);
 // Does nothing unless OPERATIONAL_EVENT_CLEANUP_ENABLED is "true".
 const stopEventCleanup = startEventCleanup();
 
@@ -75,6 +80,7 @@ async function shutdown(signal: string) {
   clearInterval(heartbeatTimer);
   clearInterval(nextReelTimer);
   clearInterval(sweepTimer);
+  clearInterval(reelTimer);
   stopEventCleanup();
   // Before the slower closes, so repeats counted since the last write survive.
   await writeSweepFailures({ force: true });

@@ -143,6 +143,7 @@ export interface InstagramMediaInsights {
   reach?: number;
   likes?: number;
   comments?: number;
+  reposts?: number;
   saved?: number;
   shares?: number;
   total_interactions?: number;
@@ -844,8 +845,8 @@ export async function getMediaInsights(
 
   const result: InstagramMediaInsights = {};
   for (const entry of data.data) {
-    result[entry.name as keyof InstagramMediaInsights] =
-      entry.values?.[0]?.value ?? 0;
+    const value = entry.values?.[0]?.value;
+    if (typeof value === "number") result[entry.name as keyof InstagramMediaInsights] = value;
   }
   return result;
 }

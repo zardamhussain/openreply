@@ -74,6 +74,7 @@ export async function getMediaInsights({
     comments: "comments",
     saved: "saves",
     shares: "shares",
+    reposts: "reposts",
   } as const;
   for (const [metric, source] of Object.entries(mapping)) {
     const value = analytics[source];
