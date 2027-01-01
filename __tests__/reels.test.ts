@@ -75,7 +75,13 @@ it("authenticates, resolves owned posts and Reels, handles partial insights and 
     ).toBe(400);
     expect(fetcher).not.toHaveBeenCalled();
     const match = { account: "ig", post: "123" };
-    db.$queryRaw.mockResolvedValue([match]);
+    // The dashboard may have been closed for hours. Its saved permalink
+    // identifies one candidate, which must still pass live verification.
+    const fetchedAt = new Date(Date.now() - 3 * 60 * 60_000);
+    db.$queryRaw.mockImplementation((_sql, ...args) => {
+      const cutoff = args.find((arg) => arg instanceof Date);
+      return cutoff && fetchedAt <= cutoff ? [] : [match];
+    });
     db.socialAccount.findFirst.mockResolvedValue({
       id: "ig",
       provider: "META",
@@ -108,11 +114,14 @@ it("authenticates, resolves owned posts and Reels, handles partial insights and 
     }
     expect(db.$queryRaw.mock.calls[0].slice(1)).toEqual([
       "workspace",
-      expect.any(Date),
       expect.arrayContaining(["FEED", "REELS", "IMAGE", "VIDEO", "CAROUSEL_ALBUM"]),
       expect.arrayContaining(variants),
     ]);
     expect(db.socialAccount.findFirst).not.toHaveBeenCalled();
+    fetcher.mockResolvedValueOnce(Response.json({ data: [] }));
+    expect((await call("link", "https://www.instagram.com/reels/Ab_1")).status).toBe(422);
+    expect(db.reelBinding.upsert).not.toHaveBeenCalled();
+    fetcher.mockClear();
     db.socialAccount.findFirst.mockResolvedValueOnce(null);
     const disconnected = await call("link");
     expect(disconnected.status).toBe(404);

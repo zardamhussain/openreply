@@ -13,8 +13,6 @@ import {
   type InstagramMediaInsights,
 } from "@/lib/meta/client";
 
-import { MAX_AGE_MS } from "@/lib/provider-data/freshness";
-
 const minute = 60000;
 const later = (minutes: number) => new Date(Date.now() + minutes * minute);
 const backoff = (n: number) => Math.min(1440, 2 ** Math.min(n, 11));
@@ -66,6 +64,8 @@ const postTypes = ["REELS", "FEED", "VIDEO", "IMAGE", "CAROUSEL_ALBUM"];
 type Match = { account: string; post: string };
 // The workspace bounds the lookup. Only the requested permalink can identify
 // a candidate, never an account list or a caller-supplied account ID.
+// Dashboard freshness only governs display. Even an older successful
+// overview can locate a post because verifyPost rechecks it live on link.
 async function resolveReel(code: string): Promise<Match> {
   const workspaceId = process.env.REEL_WORKSPACE_ID;
   if (!workspaceId) throw unverified();
@@ -80,7 +80,7 @@ async function resolveReel(code: string): Promise<Match> {
  FROM "ProviderSnapshot" s
  CROSS JOIN LATERAL jsonb_array_elements(s.data->'posts') p
  WHERE s."workspaceId"=${workspaceId} AND s.kind='overview'
- AND s."fetchedAt" > ${new Date(Date.now() - MAX_AGE_MS.overview)}
+ AND s."fetchedAt" IS NOT NULL
  AND (s."invalidatedAt" IS NULL OR s."invalidatedAt"<s."fetchedAt")
  AND s."errorCode" IS NULL AND (p->>'mediaType') = ANY(${postTypes}::text[])
  AND split_part(split_part(p->>'permalink','?',1),'#',1)
