@@ -25,3 +25,37 @@ durable postback claim so redelivering the same tap cannot send it again.
 
 No campaign is paused by this policy. New comments continue through the normal
 flow. No schema migration is required.
+
+## Why a delivery failed
+
+`lib/provider-errors` reads a fixed list of fields from a refused Zernio or Meta
+request: HTTP status, Zernio code and type, Meta code and subcode, a short
+message, `privateReplyConsumed`, the retry delay and the trace ID. Tokens, keys,
+links, email addresses, names and our own message text are removed from the
+message. The rest of the answer is dropped. Zernio's v1 API passes Meta's errors
+through unfiltered, so do not store any other field without cleaning it, and
+never read `error_user_msg`: it can name the person.
+
+`DeliveryLog.failureReason` holds the class and `DeliveryLog.failure` the fields:
+
+| Reason | Meaning |
+| --- | --- |
+| `CANNOT_MESSAGE` | Instagram does not allow a DM to this person |
+| `PRIVATE_REPLY_USED` | The comment's one private reply is spent |
+| `RATE_LIMITED` | Too many requests |
+| `LOGIN_EXPIRED` | The account or key has to be reconnected |
+| `TEMPORARY` | A 5xx, or no answer |
+| `UNKNOWN` | Any other refusal |
+
+`NULL` means the failure is from before this was stored, or did not come from a
+provider. A later success keeps the reason, so `SENT` with a reason was sent on
+a retry. `publicReplyFailure` holds the same for the public reply.
+
+Attempts stop early only when the answer says that the comment's private reply
+is spent: `privateReplyConsumed: true`, or Meta 1545133, 2534023 or 10900, which
+Zernio documents as the same statement. `dmStoppedAt` then blocks every later
+job and sweep for that DM. All other refusals keep the three attempts.
+
+`CANNOT_MESSAGE` and `PRIVATE_REPLY_USED` are expected at volume. They stay
+`FAILED` in DM Logs, raise no worker alert, and are counted on their own in
+Diagnostics. The worker logs one `delivery_failed` JSON line for every failure.

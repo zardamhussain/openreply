@@ -9,6 +9,11 @@
  */
 
 import { prisma } from "@/lib/db/client";
+import {
+  classifyFailure,
+  failureCodes,
+  type ProviderFailure,
+} from "@/lib/provider-errors/failure";
 
 const REPEAT_INTERVAL_MS = 60 * 60_000;
 
@@ -18,6 +23,7 @@ interface SweepFailure {
   username: string;
   campaignId: string;
   error: string;
+  failure?: ProviderFailure;
 }
 
 interface FailureGroup {
@@ -25,6 +31,8 @@ interface FailureGroup {
   accountId: string;
   username: string;
   error: string;
+  /** The first answer of this group. */
+  failure?: ProviderFailure;
   /** When this group last produced a row; 0 if it never has. */
   writtenAt: number;
   /** Failures since that row. */
@@ -46,8 +54,14 @@ export function noteSweepFailure({
   username,
   campaignId,
   error,
+  failure,
 }: SweepFailure): void {
-  const kind = withoutIds(error);
+  // Grouped by the codes. The provider's text and trace ID can differ each time.
+  const kind =
+    withoutIds(error) +
+    (failure
+      ? ` [${[classifyFailure(failure), failureCodes(failure)].filter(Boolean).join(" · ")}]`
+      : "");
   const key = JSON.stringify([workspaceId, accountId, kind]);
   let group = groups.get(key);
   if (!group) {
@@ -56,6 +70,7 @@ export function noteSweepFailure({
       accountId,
       username,
       error: kind,
+      failure,
       writtenAt: 0,
       failures: 0,
       campaignIds: new Set(),
@@ -89,10 +104,16 @@ export async function writeSweepFailures({ force = false } = {}): Promise<void> 
           workspaceId: group.workspaceId,
           source: "SYSTEM",
           level: "WARNING",
-          message: `Comment sweep failing on @${group.username}: ${group.error} (${failures} times, ${campaignIds.size} campaigns)`,
+          message: `Comment sweep failing on @${group.username}: ${group.error}${group.failure?.message ? ` ${group.failure.message}` : ""} (${failures} times, ${campaignIds.size} campaigns)`,
           payload: {
             accountId: group.accountId,
             error: group.error,
+            ...(group.failure
+              ? {
+                  reason: classifyFailure(group.failure),
+                  failure: { ...group.failure },
+                }
+              : {}),
             failures,
             since: since.toISOString(),
             campaignIds: [...campaignIds],

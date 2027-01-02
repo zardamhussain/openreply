@@ -644,5 +644,19 @@
   "Posts from these dates are not available.": "無法取得這段日期的貼文。",
   "No posts were published in these dates.": "這段日期沒有發布貼文。",
   "Show all time": "顯示全部期間",
-  "Not enough follower history in these dates": "這段日期的追蹤人數紀錄不足"
+  "Not enough follower history in these dates": "這段日期的追蹤人數紀錄不足",
+  "Instagram does not let this account message this person.": "Instagram 不允許此帳號傳訊息給這個人。",
+  "Instagram refused a message with a button, because this person does not follow the account.": "Instagram 拒絕了附按鈕的訊息，因為這個人沒有追蹤此帳號。",
+  "Instagram allows one private reply per comment, and it is already used.": "Instagram 對每則留言只允許一次私訊回覆，而這次機會已經用掉。",
+  "Too many requests were sent in a short time.": "短時間內送出的請求太多。",
+  "The account's login no longer works. Reconnect the account in Settings.": "此帳號的登入已失效。請到「設定」重新連接帳號。",
+  "Instagram or Zernio had a temporary problem.": "Instagram 或 Zernio 暫時發生問題。",
+  "The request was refused without a clear reason.": "請求遭到拒絕，但沒有說明明確原因。",
+  "The request was refused. The reason was not recorded.": "請求遭到拒絕。當時沒有記錄原因。",
+  "It is not certain that this message arrived, so it was not sent again. Check the Instagram inbox.": "無法確定這則訊息是否已送達，因此沒有再次傳送。請查看 Instagram 收件匣。",
+  "The message could not be sent.": "無法傳送訊息。",
+  "Details": "詳細資料",
+  "Refused By Instagram's Rules": "因 Instagram 規則而遭拒",
+  "DMs from the last 7 days that Instagram does not allow. They are not a fault of the system.": "過去 7 天內 Instagram 不允許的私訊。這不是系統故障。",
+  "Instagram's 24-hour window for messaging this person has closed.": "可傳訊息給這個人的 Instagram 24 小時期限已過。"
 }

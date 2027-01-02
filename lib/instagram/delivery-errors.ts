@@ -7,8 +7,10 @@ import {
   ZernioApiError,
   ZernioDeliveryUnconfirmedError,
 } from "@/lib/zernio/client";
+import { failureOf, type ProviderFailure } from "@/lib/provider-errors/failure";
 
 export class DeliveryUnconfirmedError extends Error {
+  failure?: ProviderFailure;
   constructor(error: unknown) {
     const detail =
       error instanceof Error ? error.message : "Unknown send outcome";
@@ -16,6 +18,7 @@ export class DeliveryUnconfirmedError extends Error {
       `Message delivery is unconfirmed; automatic retries stopped. Inspect the Instagram inbox before retrying. ${detail}`,
     );
     this.name = "DeliveryUnconfirmedError";
+    this.failure = failureOf(error);
   }
 }
 

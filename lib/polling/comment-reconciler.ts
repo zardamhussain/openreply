@@ -61,6 +61,7 @@ import {
   savePostCheck,
 } from "@/lib/polling/sweep-schedule";
 import { ZernioApiError, ZernioRateLimitError } from "@/lib/zernio/client";
+import { failureOf, type ProviderFailure } from "@/lib/provider-errors/failure";
 import { takeZernioCalls } from "@/lib/zernio/rate-window";
 
 // Only consider comments from the last few days — older ones are outside
@@ -241,7 +242,7 @@ export async function reconcileComments(campaignId?: string): Promise<void> {
     [...byAccount.values()].map((group) =>
       sweepAccount({ campaigns: group, adMedia, now: Boolean(campaignId) }).catch(
         (error) => {
-          noteFailure(group, errMessage(error));
+          noteFailure(group, errMessage(error), failureOf(error));
           return false;
         }
       )
@@ -252,7 +253,11 @@ export async function reconcileComments(campaignId?: string): Promise<void> {
     throw new Error("Instagram comment reconciliation needs another attempt.");
 }
 
-function noteFailure(campaigns: Campaign[], error: string) {
+function noteFailure(
+  campaigns: Campaign[],
+  error: string,
+  failure?: ProviderFailure
+) {
   for (const campaign of campaigns)
     noteSweepFailure({
       workspaceId: campaign.workspaceId,
@@ -260,6 +265,7 @@ function noteFailure(campaigns: Campaign[], error: string) {
       username: campaign.socialAccount.username,
       campaignId: campaign.id,
       error,
+      failure,
     });
 }
 
@@ -317,7 +323,7 @@ async function sweepAccount({
 
   /** Logs the failure. Returns true when the account must stop for now. */
   function failed(error: unknown, affected: Campaign[], what: string): boolean {
-    noteFailure(affected, `${what}: ${errMessage(error)}`);
+    noteFailure(affected, `${what}: ${errMessage(error)}`, failureOf(error));
     if (!(error instanceof RateLimitError)) return false;
     const wait =
       error instanceof ZernioRateLimitError
@@ -460,7 +466,7 @@ async function answerComments(
     select: {
       automationId: true,
       commentId: true, status: true, attempts: true, errorMessage: true,
-      deliveryUnconfirmed: true, publicReplySentAt: true,
+      deliveryUnconfirmed: true, dmStoppedAt: true, publicReplySentAt: true,
       publicReplyDeliveryUnconfirmed: true,
     },
   });
@@ -470,11 +476,11 @@ async function answerComments(
     );
     if (!log) return false;
     const dmStopped = log.status === "SENT" || log.status === "SKIPPED_PLAN_LIMIT" ||
-      log.deliveryUnconfirmed || log.attempts >= MAX_COMMENT_SEND_ATTEMPTS ||
+      log.deliveryUnconfirmed || log.dmStoppedAt || log.attempts >= MAX_COMMENT_SEND_ATTEMPTS ||
       (log.status === "FAILED" && hasLegacyUnconfirmedDelivery(log.errorMessage));
     const replyStopped = !campaign.publicReplyEnabled ||
       log.publicReplySentAt || log.publicReplyDeliveryUnconfirmed;
-    return dmStopped && Boolean(replyStopped);
+    return Boolean(dmStopped) && Boolean(replyStopped);
   };
 
   // Oldest first, so whoever commented earliest gets answered first, capped.

@@ -644,5 +644,19 @@
   "Posts from these dates are not available.": "As publicações dessas datas não estão disponíveis.",
   "No posts were published in these dates.": "Nenhuma publicação foi feita nessas datas.",
   "Show all time": "Mostrar todo o período",
-  "Not enough follower history in these dates": "Não há histórico de seguidores suficiente nessas datas"
+  "Not enough follower history in these dates": "Não há histórico de seguidores suficiente nessas datas",
+  "Instagram does not let this account message this person.": "O Instagram não permite que esta conta envie mensagens a esta pessoa.",
+  "Instagram refused a message with a button, because this person does not follow the account.": "O Instagram recusou uma mensagem com botão, porque esta pessoa não segue a conta.",
+  "Instagram allows one private reply per comment, and it is already used.": "O Instagram permite uma resposta privada por comentário, e ela já foi usada.",
+  "Too many requests were sent in a short time.": "Foram enviadas solicitações demais em pouco tempo.",
+  "The account's login no longer works. Reconnect the account in Settings.": "O login da conta não funciona mais. Reconecte a conta em Configurações.",
+  "Instagram or Zernio had a temporary problem.": "O Instagram ou o Zernio teve um problema temporário.",
+  "The request was refused without a clear reason.": "A solicitação foi recusada sem um motivo claro.",
+  "The request was refused. The reason was not recorded.": "A solicitação foi recusada. O motivo não foi registrado.",
+  "It is not certain that this message arrived, so it was not sent again. Check the Instagram inbox.": "Não é certo que esta mensagem chegou, por isso ela não foi enviada de novo. Verifique a caixa de entrada do Instagram.",
+  "The message could not be sent.": "Não foi possível enviar a mensagem.",
+  "Details": "Detalhes",
+  "Refused By Instagram's Rules": "Recusadas pelas regras do Instagram",
+  "DMs from the last 7 days that Instagram does not allow. They are not a fault of the system.": "DMs dos últimos 7 dias que o Instagram não permite. Não são uma falha do sistema.",
+  "Instagram's 24-hour window for messaging this person has closed.": "A janela de 24 horas do Instagram para enviar mensagens a esta pessoa se encerrou."
 }

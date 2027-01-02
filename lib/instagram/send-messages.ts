@@ -56,7 +56,7 @@ async function sendZernioMessage({
     // A send may have succeeded upstream before a network/5xx failure. The
     // service releases idempotency claims on non-2xx, so do not auto-resend.
     if (error instanceof ZernioApiError && error.code >= 500)
-      throw new ZernioDeliveryUnconfirmedError();
+      throw new ZernioDeliveryUnconfirmedError(error.failure);
     throw error;
   });
   const messageId = result?.messageId ?? result?.data?.messageId;
@@ -264,7 +264,7 @@ export async function sendCommentReply({
     method: "POST",
     body: { accountId: context.accountId, commentId, message },
   }).catch((error: unknown) => {
-    if (error instanceof ZernioApiError && error.code >= 500) throw new ZernioDeliveryUnconfirmedError();
+    if (error instanceof ZernioApiError && error.code >= 500) throw new ZernioDeliveryUnconfirmedError(error.failure);
     throw error;
   });
   if (!result?.data?.commentId) throw new ZernioDeliveryUnconfirmedError();

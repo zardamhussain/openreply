@@ -11,6 +11,8 @@ import { useEffect, useState, useCallback } from "react";
 import AccountSelect, { type AccountOption, type AccountsResponse } from "@/components/account-select";
 import { fetchApi, peekApi } from "@/lib/api-cache";
 import StatusBadge from "@/components/status-badge";
+import DeliveryFailure from "@/components/delivery-failure";
+import type { ProviderFailure } from "@/lib/provider-errors/failure";
 
 interface DeliveryLog {
   id: string;
@@ -19,6 +21,9 @@ interface DeliveryLog {
   commentText: string;
   status: string;
   errorMessage: string | null;
+  failureReason: string | null;
+  failure: ProviderFailure | null;
+  deliveryUnconfirmed: boolean;
   createdAt: string;
   automation: { name: string; keywords: string[] };
   socialAccount: { username: string };
@@ -198,6 +203,16 @@ export default function LogsPage() {
                     </td>
                     <td className="px-4 py-4 sm:px-6">
                       <StatusBadge status={log.status} />
+                      {log.status === "FAILED" && (
+                        <div className="mt-1 w-56">
+                          <DeliveryFailure
+                            failureReason={log.failureReason}
+                            failure={log.failure}
+                            errorMessage={log.errorMessage}
+                            deliveryUnconfirmed={log.deliveryUnconfirmed}
+                          />
+                        </div>
+                      )}
                     </td>
                     <td className="px-4 py-4 text-muted whitespace-nowrap sm:px-6">
                       {new Date(log.createdAt).toLocaleString(locale, {

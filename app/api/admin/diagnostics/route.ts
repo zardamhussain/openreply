@@ -2,9 +2,12 @@ import { NextResponse } from "next/server";
 import { getCurrentWorkspaceId } from "@/lib/auth";
 import { prisma } from "@/lib/db/client";
 import { getDMQueue } from "@/lib/queue/client";
+import { EXPECTED_REASONS } from "@/lib/provider-errors/failure";
 import { getWorkerAlerts, getWorkerHealth } from "@/lib/ops/worker-health";
 
 export const runtime = "nodejs";
+
+const REFUSAL_DAYS = 7;
 
 export async function GET() {
   const workspaceId = await getCurrentWorkspaceId();
@@ -21,6 +24,7 @@ export async function GET() {
     workerAlerts,
     webhookFailures,
     dmFailures,
+    expectedRefusals,
     tokenRefreshFailures,
     operationalEvents,
   ] = await Promise.all([
@@ -50,6 +54,12 @@ export async function GET() {
             "SKIPPED_NO_MATCH",
           ],
         },
+        // Counted below instead, so they do not push real failures off the list.
+        OR: [
+          { failureReason: null },
+          { failureReason: { notIn: EXPECTED_REASONS } },
+          { status: { not: "FAILED" } },
+        ],
       },
       orderBy: { updatedAt: "desc" },
       take: 10,
@@ -59,9 +69,22 @@ export async function GET() {
         commentId: true,
         commentText: true,
         errorMessage: true,
+        failureReason: true,
+        failure: true,
+        deliveryUnconfirmed: true,
         updatedAt: true,
         automation: { select: { name: true } },
       },
+    }),
+    prisma.deliveryLog.groupBy({
+      by: ["failureReason"],
+      where: {
+        workspaceId,
+        status: "FAILED",
+        failureReason: { in: EXPECTED_REASONS },
+        createdAt: { gte: new Date(Date.now() - REFUSAL_DAYS * 86_400_000) },
+      },
+      _count: { _all: true },
     }),
     prisma.operationalEvent.findMany({
       where: { workspaceId, source: "TOKEN_REFRESH", level: "ERROR" },
@@ -99,6 +122,10 @@ export async function GET() {
       workerAlerts,
       webhookFailures,
       dmFailures,
+      expectedRefusals: expectedRefusals.map((row) => ({
+        reason: row.failureReason,
+        count: row._count._all,
+      })),
       tokenRefreshFailures,
       operationalEvents,
     },

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { Prisma } from '@/app/generated/prisma/client';
 import { MetaApiError } from '@/lib/meta/client';
+import { failureSummary } from '@/lib/provider-errors/describe';
 import { canManageWorkspace, getCurrentWorkspaceContext, type WorkspaceContext } from '@/lib/workspace-access';
 
 export class ConnectionError extends Error {
@@ -30,7 +31,7 @@ export function withZernioManagement(handler: (context: WorkspaceContext, reques
       if (error instanceof ConnectionError) return NextResponse.json({ success: false, error: error.message }, { status: error.status });
       if (error instanceof z.ZodError) return NextResponse.json({ success: false, error: 'Unexpected Zernio response. Please retry or contact support.' }, { status: 502 });
       if (error instanceof MetaApiError) {
-        const message = error.code === 401 ? 'The Zernio API key is invalid or expired.' : error.code === 403 ? 'Use an unrestricted, read-write Zernio key with access to this profile and Inbox.' : error.code === 402 ? 'This Zernio account needs Inbox access. Check your Zernio plan.' : error.message;
+        const message = error.code === 401 ? 'The Zernio API key is invalid or expired.' : error.code === 403 ? 'Use an unrestricted, read-write Zernio key with access to this profile and Inbox.' : error.code === 402 ? 'This Zernio account needs Inbox access. Check your Zernio plan.' : error.failure ? failureSummary(error.failure) : error.message;
         return NextResponse.json({ success: false, error: message }, { status: 502 });
       }
       return NextResponse.json({ success: false, error: 'Could not configure Zernio. Please retry.' }, { status: 502 });

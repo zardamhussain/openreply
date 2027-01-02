@@ -14,6 +14,8 @@ import type { ProcessThreadsReplyJob } from "@/lib/queue/client";
 import { renderMessageWithTracking, buildTrackedUrl, type MessageTrackedLink } from "@/lib/tracking/message";
 import { matchKeywords } from "@/lib/utils/keyword-matcher";
 import { reserveWorkspaceDMSend, releaseWorkspaceDMReservation } from "@/lib/billing/usage";
+import { failureOf } from "@/lib/provider-errors/failure";
+import { failureColumns, logDeliveryFailure } from "./delivery-failure";
 import { TRACKED_LINK_ORDER } from "@/lib/tracking/link-order";
 
 /**
@@ -120,7 +122,10 @@ async function publishReply({
   } catch (error) {
     if (error instanceof ThreadsApiError &&
         [4, 10, 17, 32, 33, 100, 190, 200, 429, 613].includes(error.code)) throw error;
-    throw new UnconfirmedThreadsReply(error instanceof Error ? error.message : "Reply delivery is unconfirmed.");
+    throw Object.assign(
+      new UnconfirmedThreadsReply(error instanceof Error ? error.message : "Reply delivery is unconfirmed."),
+      { failure: failureOf(error) },
+    );
   }
 }
 
@@ -261,15 +266,20 @@ export async function processThreadsReply(
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unknown error";
+      const hide = [replierUsername, replyText];
+      logDeliveryFailure({
+        leg: "threads_reply", accountId: account.id, campaignId: automation.id,
+        commentId: replyId, attempt: (existingLog?.attempts ?? 0) + 1, error, hide,
+      });
 
       const uncertain = error instanceof UnconfirmedThreadsReply ||
         (account.provider === "ZERNIO" && error instanceof MetaApiError && error.code >= 500);
       if (!uncertain) await releaseWorkspaceDMReservation(automation.workspaceId, reservation.periodStart);
       await prisma.deliveryLog.update({ where, data: {
-        status: "FAILED", errorMessage: message, deliveryUnconfirmed: uncertain || isUnrecoverable(error),
+        status: "FAILED", errorMessage: message, ...failureColumns(error, hide), deliveryUnconfirmed: uncertain || isUnrecoverable(error),
       } });
       if (isUnrecoverable(error)) {
-        throw new UnrecoverableThreadsError(message);
+        throw Object.assign(new UnrecoverableThreadsError(message), { failure: failureOf(error) });
       }
       throw error;
     }

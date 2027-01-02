@@ -644,5 +644,19 @@
   "Posts from these dates are not available.": "Посты за эти даты недоступны.",
   "No posts were published in these dates.": "За эти даты постов не было.",
   "Show all time": "Показать за всё время",
-  "Not enough follower history in these dates": "За эти даты недостаточно данных о подписчиках"
+  "Not enough follower history in these dates": "За эти даты недостаточно данных о подписчиках",
+  "Instagram does not let this account message this person.": "Instagram не разрешает этому аккаунту писать этому человеку.",
+  "Instagram refused a message with a button, because this person does not follow the account.": "Instagram отклонил сообщение с кнопкой, потому что этот человек не подписан на аккаунт.",
+  "Instagram allows one private reply per comment, and it is already used.": "Instagram разрешает один личный ответ на комментарий, и он уже использован.",
+  "Too many requests were sent in a short time.": "За короткое время отправлено слишком много запросов.",
+  "The account's login no longer works. Reconnect the account in Settings.": "Вход в аккаунт больше не работает. Подключите аккаунт заново в настройках.",
+  "Instagram or Zernio had a temporary problem.": "У Instagram или Zernio произошёл временный сбой.",
+  "The request was refused without a clear reason.": "Запрос отклонён без понятной причины.",
+  "The request was refused. The reason was not recorded.": "Запрос отклонён. Причина не была записана.",
+  "It is not certain that this message arrived, so it was not sent again. Check the Instagram inbox.": "Неизвестно, дошло ли это сообщение, поэтому оно не отправлено повторно. Проверьте входящие в Instagram.",
+  "The message could not be sent.": "Не удалось отправить сообщение.",
+  "Details": "Подробности",
+  "Refused By Instagram's Rules": "Отклонено по правилам Instagram",
+  "DMs from the last 7 days that Instagram does not allow. They are not a fault of the system.": "Сообщения за последние 7 дней, которые Instagram не разрешает. Это не сбой системы.",
+  "Instagram's 24-hour window for messaging this person has closed.": "24-часовое окно Instagram для сообщений этому человеку закрылось."
 }

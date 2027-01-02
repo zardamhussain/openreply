@@ -11,6 +11,8 @@ import {
   TokenExpiredError,
   type InstagramContext,
 } from "@/lib/instagram/provider";
+import { failureOf } from "@/lib/provider-errors/failure";
+import { failureSummary } from "@/lib/provider-errors/describe";
 import { reserveRefreshBudget, type RefreshCost } from "./budget";
 import { isDue, type SnapshotKind } from "./freshness";
 import { fetchOverview, type OverviewSnapshot } from "./overview";
@@ -137,7 +139,9 @@ function describeFailure(
     code: "PROVIDER" as const,
     message:
       kind !== "overview" && error instanceof MetaApiError
-        ? error.message
+        ? error.failure
+          ? failureSummary(error.failure)
+          : error.message
         : FALLBACK_MESSAGE[kind],
     nextAttemptAt: inMs(backoff),
   };
@@ -189,7 +193,8 @@ export async function runRefresh(ref: SnapshotRef): Promise<Date | null> {
   } catch (error) {
     console.error(
       `[Provider Refresh] ${ref.kind} failed for account ${ref.socialAccountId}:`,
-      error instanceof Error ? error.message : "Unknown error"
+      error instanceof Error ? error.message : "Unknown error",
+      failureOf(error) ?? ""
     );
     await saveFailure(
       ref,

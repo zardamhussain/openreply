@@ -43,7 +43,7 @@ import {
   type InstagramContext,
 } from "@/lib/instagram/provider";
 import { asZernio, idAtZernio, ownIds, whereAnyId } from "@/lib/instagram/account-ids";
-import type { SocialAccount } from "@/app/generated/prisma/client";
+import { Prisma, type SocialAccount } from "@/app/generated/prisma/client";
 import { stillUnanswered } from "@/lib/queue/provider-overlap";
 import { matchKeywords } from "@/lib/utils/keyword-matcher";
 import { reserveDMSlot, releaseDMSlot } from "@/lib/utils/rate-limiter";
@@ -61,6 +61,19 @@ import { TRACKED_LINK_ORDER } from "@/lib/tracking/link-order";
 import { hashRecipientId } from "@/lib/tracking/server";
 
 import { ZernioApiError } from "@/lib/zernio/client";
+import { failureSummary } from "@/lib/provider-errors/describe";
+import {
+  failureOf,
+  isFinalRefusal,
+  reasonOf,
+} from "@/lib/provider-errors/failure";
+import {
+  failureColumns,
+  isExpectedRefusal,
+  logDeliveryFailure,
+  NO_PROVIDER_FAILURE,
+  publicReplyFailureColumn,
+} from "./delivery-failure";
 
 const BACKOFF_DELAYS = [5 * 60 * 1000, 15 * 60 * 1000, 45 * 60 * 1000];
 
@@ -405,6 +418,7 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
     const alreadyDmd = existingLog?.status === "SENT";
     const alreadyPublicReplied = Boolean(existingLog?.publicReplySentAt);
     const needsDm = !alreadyDmd && !existingLog?.deliveryUnconfirmed &&
+      !existingLog?.dmStoppedAt &&
       (existingLog?.attempts ?? 0) < MAX_COMMENT_SEND_ATTEMPTS;
 
     // Skip only when there is genuinely nothing left to do. A comment whose DM
@@ -441,6 +455,7 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
         update: {
           status: "FAILED",
           errorMessage: "No Instagram access token available",
+          ...NO_PROVIDER_FAILURE,
         },
       });
       continue;
@@ -475,6 +490,7 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
         update: {
           status: "FAILED",
           errorMessage: "Failed to decrypt Instagram access token",
+          ...NO_PROVIDER_FAILURE,
         },
       });
       continue;
@@ -526,13 +542,18 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
           where: {
             automationId_commentId: { automationId: automation.id, commentId },
           },
-          data: { publicReplySentAt: new Date(), publicReplyError: null, publicReplyDeliveryUnconfirmed: false },
+          data: { publicReplySentAt: new Date(), publicReplyError: null, publicReplyFailure: Prisma.DbNull, publicReplyDeliveryUnconfirmed: false },
         });
       } catch (error) {
-        console.error(
-          "[DM Worker] Public comment reply failed:",
-          formatError(error)
-        );
+        logDeliveryFailure({
+          leg: "public_reply",
+          accountId: automation.socialAccountId,
+          campaignId: automation.id,
+          commentId,
+          attempt: job.attemptsMade + 1,
+          error,
+          hide: [commenterName, commentText],
+        });
         await prisma.deliveryLog
           .update({
             where: {
@@ -541,7 +562,7 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
                 commentId,
               },
             },
-            data: { publicReplyError: formatError(classifySendError(error)), publicReplyDeliveryUnconfirmed: !isConfirmedSendRejection(error) },
+            data: { publicReplyError: formatError(classifySendError(error)), publicReplyFailure: publicReplyFailureColumn(error, [commenterName, commentText]), publicReplyDeliveryUnconfirmed: !isConfirmedSendRejection(error) },
           })
           .catch(() => {});
       }
@@ -561,10 +582,15 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
     const privateReplyUsedBy = await prisma.deliveryLog.findFirst({
       where: {
         commentId,
-        status: "SENT",
+        OR: [
+          { status: "SENT" },
+          { status: "FAILED", dmStoppedAt: { not: null } },
+        ],
         automationId: { not: automation.id },
       },
-      select: { automation: { select: { name: true } } },
+      // A campaign that did send it is the better explanation.
+      orderBy: { sentAt: { sort: "asc", nulls: "last" } },
+      select: { status: true, automation: { select: { name: true } } },
     });
     if (privateReplyUsedBy) {
       await prisma.deliveryLog.update({
@@ -574,7 +600,14 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
         data: {
           status: "SKIPPED_DEDUP",
           matchedKeyword: matchResult.matchedKeyword,
-          errorMessage: `Another campaign (${privateReplyUsedBy.automation?.name ?? "unknown"}) already sent the one private reply Instagram allows for this comment`,
+          ...(privateReplyUsedBy.status === "FAILED"
+            ? {
+                dmStoppedAt: new Date(),
+                errorMessage: `Instagram refused the DM of another campaign (${privateReplyUsedBy.automation?.name ?? "unknown"}), which used up the one private reply it allows for this comment`,
+              }
+            : {
+                errorMessage: `Another campaign (${privateReplyUsedBy.automation?.name ?? "unknown"}) already sent the one private reply Instagram allows for this comment`,
+              }),
         },
       });
       continue;
@@ -616,6 +649,7 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
         data: {
           status: "FAILED",
           errorMessage: formatError(error),
+          ...NO_PROVIDER_FAILURE,
         },
       });
       throw error;
@@ -836,6 +870,22 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
       });
     } catch (error) {
       const sendError = classifySendError(error);
+      const hide = [commenterName, commentText];
+      // Only an explicit refusal that names the spent private reply ends the
+      // attempts. An uncertain delivery keeps its own, stricter rule.
+      const refusedForGood =
+        !delivered &&
+        isConfirmedSendRejection(sendError) &&
+        isFinalRefusal(failureOf(sendError));
+      logDeliveryFailure({
+        leg: "dm",
+        accountId: automation.socialAccountId,
+        campaignId: automation.id,
+        commentId,
+        attempt: (existingLog?.attempts ?? 0) + 1,
+        error: sendError,
+        hide,
+      });
       // Retain reservations if the provider may have delivered the message.
       if (isConfirmedSendRejection(sendError)) {
         if (rateLimit?.reserved) await releaseDMSlot(slotKey(automation.socialAccount));
@@ -847,9 +897,14 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
           status: delivered ? "SENT" : "FAILED",
           ...(delivered ? { sentAt: new Date() } : {}),
           errorMessage: formatError(sendError),
+          ...failureColumns(sendError, hide),
+          ...(refusedForGood ? { dmStoppedAt: new Date() } : {}),
           deliveryUnconfirmed: isDeliveryUnconfirmed(sendError),
         },
       });
+      // The reason is stored and nothing is left to retry, so the job goes on
+      // with the other campaigns instead of failing.
+      if (refusedForGood) continue;
       throw sendError;
     }
   }
@@ -1133,10 +1188,15 @@ async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
             }),
         });
       } catch (error) {
-        console.log(
-          "[DM Worker] Failed to re-send follow prompt:",
-          formatError(error),
-        );
+        logDeliveryFailure({
+          leg: "follow_prompt",
+          accountId: automation.socialAccountId,
+          campaignId: automation.id,
+          commentId: dedupeId,
+          attempt: job.attemptsMade + 1,
+          error,
+          hide: [commenterName],
+        });
       }
       return;
     }
@@ -1232,6 +1292,15 @@ async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
     });
   } catch (originalError) {
     const error = classifySendError(originalError);
+    logDeliveryFailure({
+      leg: "button_tap",
+      accountId: automation.socialAccountId,
+      campaignId: automation.id,
+      commentId: dedupeId,
+      attempt: job.attemptsMade + 1,
+      error,
+      hide: [commenterName],
+    });
     if (isConfirmedSendRejection(error)) await releaseWorkspaceDMReservation(
       automation.workspaceId,
       usage.periodStart,
@@ -1269,11 +1338,13 @@ async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
         commentId: dedupeId,
         status: "FAILED",
         errorMessage: formatError(error),
+        ...failureColumns(error, [commenterName]),
         deliveryUnconfirmed: isDeliveryUnconfirmed(error),
       },
       update: {
         status: "FAILED",
         errorMessage: formatError(error),
+        ...failureColumns(error, [commenterName]),
         deliveryUnconfirmed: isDeliveryUnconfirmed(error),
       },
     });
@@ -1339,15 +1410,28 @@ async function processFollowUp(job: Job<ProcessFollowUpJob>): Promise<void> {
     message: automation.followUpMessage,
     commenterName: commenterName ?? null,
   });
-  await sendPostbackOnce({
-    operationId,
-    send: () => sendDirectMessage({
-      context: accessToken,
-      instagramAccountId: account.platformUserId,
-      userId,
-      message,
-    }),
-  });
+  try {
+    await sendPostbackOnce({
+      operationId,
+      send: () => sendDirectMessage({
+        context: accessToken,
+        instagramAccountId: account.platformUserId,
+        userId,
+        message,
+      }),
+    });
+  } catch (error) {
+    logDeliveryFailure({
+      leg: "follow_up",
+      accountId: automation.socialAccountId,
+      campaignId: automation.id,
+      commentId: null,
+      attempt: job.attemptsMade + 1,
+      error,
+      hide: [commenterName],
+    });
+    throw error;
+  }
 }
 
 /**
@@ -1441,6 +1525,7 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
         update: {
           status: "FAILED",
           errorMessage: "No Instagram access token available",
+          ...NO_PROVIDER_FAILURE,
         },
       });
       continue;
@@ -1469,6 +1554,7 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
         update: {
           status: "FAILED",
           errorMessage: "Failed to decrypt Instagram access token",
+          ...NO_PROVIDER_FAILURE,
         },
       });
       continue;
@@ -1591,6 +1677,16 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
         },
       });
     } catch (error) {
+      const hide = [commenterName, messageText];
+      logDeliveryFailure({
+        leg: "keyword_dm",
+        accountId: automation.socialAccountId,
+        campaignId: automation.id,
+        commentId: dedupeId,
+        attempt: job.attemptsMade + 1,
+        error,
+        hide,
+      });
       await releaseWorkspaceDMReservation(
         automation.workspaceId,
         usage.periodStart
@@ -1608,12 +1704,14 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
           status: "FAILED",
           attempts: job.attemptsMade + 1,
           errorMessage: formatError(error),
+          ...failureColumns(error, hide),
           deliveryUnconfirmed: isDeliveryUnconfirmed(error),
         },
         update: {
           status: "FAILED",
           attempts: job.attemptsMade + 1,
           errorMessage: formatError(error),
+          ...failureColumns(error, hide),
           deliveryUnconfirmed: isDeliveryUnconfirmed(error),
         },
       });
@@ -1658,7 +1756,9 @@ async function processJob(job: Job<DmQueueJob>): Promise<void> {
     // Error subclasses, but keep using formatError() for a consistent message
     // format across every UnrecoverableError thrown from this worker.
     if (isDeliveryUnconfirmed(error))
-      throw new UnrecoverableError(formatError(error));
+      throw Object.assign(new UnrecoverableError(formatError(error)), {
+        failure: failureOf(error),
+      });
     throw error;
   }
 }
@@ -1667,6 +1767,11 @@ async function recordWorkerFailure(
   job: Job<DmQueueJob> | undefined,
   error: Error
 ) {
+  // Stored on the delivery, where it can be counted. An alert for each would
+  // hide the failures that somebody has to look into.
+  if (isExpectedRefusal(error)) return;
+  const failure = failureOf(error);
+  const reason = reasonOf(error);
   try {
     const data = job?.data;
     // The Threads job carries the account id under its own name, so both
@@ -1698,8 +1803,9 @@ async function recordWorkerFailure(
         workspaceId: account?.workspaceId ?? null,
         source: "WORKER",
         level: "ERROR",
-        message: `DM worker job ${job?.id ?? "unknown"} failed: ${error.message}`,
+        message: `DM worker job ${job?.id ?? "unknown"} failed: ${failure ? failureSummary(failure) : error.message}`,
         payload: {
+          ...(failure ? { reason, failure: { ...failure } } : {}),
           jobId: job?.id ?? null,
           attemptsMade: job?.attemptsMade ?? null,
           socialAccountId: instagramAccountId ?? threadsUserId ?? undefined,
@@ -1711,6 +1817,7 @@ async function recordWorkerFailure(
     await recordWorkerAlert({
       level: "error",
       message: error.message,
+      ...(failure ? { reason, failure } : {}),
       jobId: job?.id,
       instagramAccountId: instagramAccountId ?? undefined,
       commentId: commentId ?? undefined,

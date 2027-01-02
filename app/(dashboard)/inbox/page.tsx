@@ -16,6 +16,8 @@ import { useI18n } from "@/lib/i18n/provider";
 import { useCallback, useEffect, useRef, useState } from "react";
 import AccountSelect, { type AccountOption } from "@/components/account-select";
 import { pickInboxAccount } from "@/lib/inbox-account";
+import { describeDelivery } from "@/lib/provider-errors/describe";
+import { failureCodes } from "@/lib/provider-errors/failure";
 import RefreshStatus from "@/components/refresh-status";
 import { readCache, writeCache } from "@/lib/client-cache";
 import type { Freshness } from "@/lib/provider-data/freshness";
@@ -301,7 +303,13 @@ export default function InboxPage() {
         // Roll the optimistic message back and restore the draft so it's not lost.
         setMessages((prev) => prev.filter((m) => m.id !== optimistic.id));
         setDraft(text);
-        setSendError(data.error ?? t("Failed to send message"));
+        const codes = data.failure && failureCodes(data.failure);
+        setSendError(
+          data.failure
+            ? t(describeDelivery({ ...data, errorMessage: data.error }).sentence) +
+                (codes ? ` (${codes})` : "")
+            : (data.error ?? t("Failed to send message"))
+        );
       }
     } catch {
       setMessages((prev) => prev.filter((m) => m.id !== optimistic.id));

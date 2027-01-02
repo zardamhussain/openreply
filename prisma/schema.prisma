@@ -385,6 +385,14 @@ model DeliveryLog {
   sentAt        DateTime?
   errorMessage  String?
 
+  // Why the provider refused the last failed DM: a FailureReason, and the safe
+  // fields of its answer (lib/provider-errors/failure.ts). Kept when a later
+  // attempt succeeds, so SENT with a reason means "sent on a retry".
+  failureReason String?
+  failure       Json?
+  // Set when the provider said that no further DM attempt can work.
+  dmStoppedAt   DateTime?
+
   // The public comment reply is delivered independently of the DM, so its
   // outcome is tracked separately. publicReplySentAt makes it idempotent across
   // retries; a DM failure never blocks or re-posts the public reply.
@@ -392,6 +400,7 @@ model DeliveryLog {
   publicReplyDeliveryUnconfirmed Boolean @default(false)
   publicReplySentAt DateTime?
   publicReplyError  String?
+  publicReplyFailure Json?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

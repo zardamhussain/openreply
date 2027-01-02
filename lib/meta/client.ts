@@ -4,6 +4,10 @@ import {
   requireEnv,
 } from "@/lib/env";
 
+import { readMetaFailure, type ProviderFailure } from "@/lib/provider-errors/failure";
+import { safeMessage } from "@/lib/provider-errors/redact";
+import { retryAfterMs } from "@/lib/posts/retry-after";
+
 /**
  * What a call to Meta is made with. The original Instagram login is a bare
  * token used on graph.instagram.com, where `/me` is the Instagram account.
@@ -38,6 +42,8 @@ function selfPath(credential: MetaCredential) {
 }
 
 export class MetaApiError extends Error {
+  /** What the provider said, reduced to fields that are safe to keep. */
+  failure?: ProviderFailure;
   constructor(
     public code: number,
     public subcode: number | undefined,
@@ -156,13 +162,24 @@ interface TokenResponse {
 }
 
 export async function handleResponse<T>(response: Response): Promise<T> {
-  const data = await response.json();
+  const data = await response.json().catch(() => {
+    // The parser's own error quotes the answer, so it is not passed on.
+    throw Object.assign(
+      new Error(`Meta sent an unreadable answer (HTTP ${response.status})`),
+      { failure: readMetaFailure({ status: response.status }) }
+    );
+  });
 
   if (!response.ok || (data as GraphApiError).error) {
     const err = (data as GraphApiError).error;
-    const code = err?.code ?? response.status;
-    const subcode = err?.error_subcode;
-    const traceId = err?.fbtrace_id;
+    const failure = readMetaFailure({
+      status: response.status,
+      error: err,
+      retryAfterMs: retryAfterMs(response.headers?.get("retry-after") ?? null),
+    });
+    const code = failure.platformCode ?? response.status;
+    const subcode = failure.platformSubcode;
+    const traceId = failure.traceId;
     // Without the path a Meta error is unattributable: a connect runs several
     // calls in a row that fail with the identical message. The query string is
     // dropped on purpose — it carries the access token.
@@ -170,11 +187,12 @@ export async function handleResponse<T>(response: Response): Promise<T> {
     try {
       path = ` (${new URL(response.url).pathname})`;
     } catch {}
-    const message = `${err?.message ?? "Unknown Meta API error"}${path} [code=${code} sub=${subcode ?? "-"} type=${err?.type ?? "-"} trace=${traceId ?? "-"}]`;
+    const message = `${safeMessage(err?.message) ?? "Unknown Meta API error"}${path} [code=${code} sub=${subcode ?? "-"} type=${failure.type ?? "-"} trace=${traceId ?? "-"}]`;
 
+    const fail = (error: MetaApiError) => Object.assign(error, { failure });
     switch (code) {
       case 190:
-        throw new TokenExpiredError(message, traceId, subcode);
+        throw fail(new TokenExpiredError(message, traceId, subcode));
       case 368:
       case 4:
       case 17:
@@ -183,13 +201,13 @@ export async function handleResponse<T>(response: Response): Promise<T> {
       case 613:
       case 80002:
       case 80006:
-        throw new RateLimitError(message, traceId, subcode, code);
+        throw fail(new RateLimitError(message, traceId, subcode, code));
       case 10:
       case 100:
       case 200:
-        throw new PermissionError(message, traceId, subcode, code);
+        throw fail(new PermissionError(message, traceId, subcode, code));
       default:
-        throw new MetaApiError(code, subcode, traceId, message);
+        throw fail(new MetaApiError(code, subcode, traceId, message));
     }
   }
 

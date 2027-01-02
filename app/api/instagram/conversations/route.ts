@@ -11,6 +11,7 @@ import { requestRefresh } from "@/lib/provider-data/queue";
 import { applyInboxChange } from "@/lib/provider-data/store";
 import { loadSaved } from "@/lib/provider-data/view";
 import { ZernioDeliveryUnconfirmedError } from "@/lib/zernio/client";
+import { failureOf } from "@/lib/provider-errors/failure";
 
 export interface ConversationListItem {
   id: string;
@@ -155,7 +156,11 @@ export async function POST(request: NextRequest) {
     );
     return NextResponse.json({ success: true, data: result });
   } catch (err) {
-    console.error("[Conversations] Send error:", err);
+    console.error(
+      "[Conversations] Send error:",
+      err instanceof Error ? `${err.name}: ${err.message}` : "Unknown error",
+      failureOf(err) ?? ""
+    );
     // It may have arrived after all, so have the thread checked.
     if (err instanceof ZernioDeliveryUnconfirmedError)
       await updateSavedInbox().catch(() => {});
@@ -164,7 +169,12 @@ export async function POST(request: NextRequest) {
     const message =
       err instanceof MetaApiError ? err.message : "Failed to send message";
     return NextResponse.json(
-      { success: false, error: message },
+      {
+        success: false,
+        error: message,
+        failure: failureOf(err),
+        deliveryUnconfirmed: err instanceof ZernioDeliveryUnconfirmedError,
+      },
       { status: 502 }
     );
   }

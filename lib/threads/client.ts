@@ -12,6 +12,9 @@
  * secret.
  */
 
+import { readMetaFailure, type ProviderFailure } from "@/lib/provider-errors/failure";
+import { safeMessage } from "@/lib/provider-errors/redact";
+
 // The versioned Graph surface (posts, replies, publishing).
 const THREADS_HOST = "https://graph.threads.com";
 const THREADS_API_BASE = `${THREADS_HOST}/v1.0`;
@@ -21,6 +24,7 @@ const THREADS_API_BASE = `${THREADS_HOST}/v1.0`;
 const THREADS_TOKEN_BASE = THREADS_HOST;
 
 export class ThreadsApiError extends Error {
+  failure?: ProviderFailure;
   constructor(
     public code: number,
     public subcode: number | undefined,
@@ -172,11 +176,14 @@ async function handleResponse<T>(
 
   const err = (data as GraphApiError | undefined)?.error;
   if (!response.ok || err) {
-    const code = err?.code ?? response.status;
-    const subcode = err?.error_subcode;
-    const traceId = err?.fbtrace_id;
-    const message = `${err?.message ?? "Unknown Threads API error"} (${path}) [code=${code} sub=${subcode ?? "-"} type=${err?.type ?? "-"} trace=${traceId ?? "-"}]`;
-    throw new ThreadsApiError(code, subcode, traceId, message);
+    const failure = readMetaFailure({ status: response.status, error: err });
+    const code = failure.platformCode ?? response.status;
+    const subcode = failure.platformSubcode;
+    const traceId = failure.traceId;
+    const message = `${safeMessage(err?.message) ?? "Unknown Threads API error"} (${path}) [code=${code} sub=${subcode ?? "-"} type=${failure.type ?? "-"} trace=${traceId ?? "-"}]`;
+    throw Object.assign(new ThreadsApiError(code, subcode, traceId, message), {
+      failure,
+    });
   }
 
   return data as T;

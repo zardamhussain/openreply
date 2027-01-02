@@ -1,4 +1,5 @@
 import { getRedisConnection } from "@/lib/queue/client";
+import type { FailureReason, ProviderFailure } from "@/lib/provider-errors/failure";
 
 const WORKER_HEALTH_KEY = "health:worker:dm";
 const WORKER_ALERTS_KEY = "alerts:worker:dm";
@@ -22,6 +23,8 @@ export interface WorkerHealth {
 export interface WorkerAlert {
   level: "warning" | "error";
   message: string;
+  reason?: FailureReason;
+  failure?: ProviderFailure;
   jobId?: string;
   instagramAccountId?: string;
   commentId?: string;

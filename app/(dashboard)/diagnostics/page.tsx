@@ -3,6 +3,9 @@
 import { useI18n } from "@/lib/i18n/provider";
 import { useEffect, useState } from "react";
 import StatusBadge from "@/components/status-badge";
+import DeliveryFailure from "@/components/delivery-failure";
+import { failureDetail, failureSentence } from "@/lib/provider-errors/describe";
+import type { FailureReason, ProviderFailure } from "@/lib/provider-errors/failure";
 
 interface DiagnosticsData {
   queueCounts: Record<string, number>;
@@ -19,6 +22,8 @@ interface DiagnosticsData {
   workerAlerts: Array<{
     level: string;
     message: string;
+    reason?: FailureReason;
+    failure?: ProviderFailure;
     jobId?: string;
     commentId?: string;
     createdAt: string;
@@ -35,9 +40,13 @@ interface DiagnosticsData {
     commentId: string;
     commentText: string;
     errorMessage: string | null;
+    failureReason: string | null;
+    failure: ProviderFailure | null;
+    deliveryUnconfirmed: boolean;
     updatedAt: string;
     automation: { name: string };
   }>;
+  expectedRefusals: Array<{ reason: FailureReason; count: number }>;
   tokenRefreshFailures: Array<{
     id: string;
     message: string;
@@ -180,7 +189,9 @@ export default function DiagnosticsPage() {
               >
                 <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
                   <p className="min-w-0 flex-1 break-words text-sm font-semibold text-foreground">
-                    {alert.message}
+                    {alert.reason
+                      ? t(failureSentence(alert.reason, alert.failure))
+                      : alert.message}
                   </p>
                   <span className="shrink-0 rounded-full bg-error/10 px-2 py-1 text-xs font-semibold text-error">
                     {alert.level}
@@ -189,6 +200,7 @@ export default function DiagnosticsPage() {
                 <p className="mt-2 text-xs text-muted">
                   {formatDate(alert.createdAt, locale)}
                   {alert.commentId ? ` · ${alert.commentId}` : ""}
+                  {alert.failure ? ` · ${failureDetail(alert.failure)}` : ""}
                 </p>
               </div>
             ))}
@@ -197,6 +209,22 @@ export default function DiagnosticsPage() {
           <EmptyState label={t("No worker alerts recorded.")} />
         )}
       </Section>
+
+      {Boolean(data?.expectedRefusals.length) && (
+        <Section title={t("Refused By Instagram's Rules")}>
+          <p className="text-sm text-muted">
+            {t("DMs from the last 7 days that Instagram does not allow. They are not a fault of the system.")}
+          </p>
+          <ul className="mt-3 space-y-2">
+            {data?.expectedRefusals.map(({ reason, count }) => (
+              <li key={reason} className="flex justify-between gap-4 text-sm text-foreground">
+                <span>{t(failureSentence(reason))}</span>
+                <span className="font-semibold">{count.toLocaleString(locale)}</span>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Section title={t("Campaign DM Failures And Skips")}>
@@ -213,7 +241,16 @@ export default function DiagnosticsPage() {
                   <p className="mt-1 truncate text-xs text-muted">
                     {item.commentText}
                   </p>
-                  {item.errorMessage && (
+                  {item.status === "FAILED" ? (
+                    <div className="mt-1">
+                      <DeliveryFailure
+                        failureReason={item.failureReason}
+                        failure={item.failure}
+                        errorMessage={item.errorMessage}
+                        deliveryUnconfirmed={item.deliveryUnconfirmed}
+                      />
+                    </div>
+                  ) : item.errorMessage && (
                     <p className="mt-1 text-xs text-error">{item.errorMessage}</p>
                   )}
                 </div>

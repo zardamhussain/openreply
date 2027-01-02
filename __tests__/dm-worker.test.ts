@@ -251,12 +251,12 @@ beforeEach(() => {
   mockPrisma.deliveryLog.findUnique.mockResolvedValue(null);
   mockPrisma.deliveryLog.create.mockResolvedValue({});
   // Two different lookups share findFirst: the cross-campaign private-reply
-  // check (keyed on status SENT) and the postback's name lookup. Only the
+  // check (keyed on the comment) and the postback's name lookup. Only the
   // latter should resolve by default, or every comment would look like a
   // duplicate of an already-answered one.
   mockPrisma.deliveryLog.findFirst.mockImplementation(
-    async (args: { where?: { status?: string } } = {}) =>
-      args.where?.status === "SENT" ? null : { commenterName: "commenter_user" }
+    async (args: { where?: { commentId?: string } } = {}) =>
+      args.where?.commentId ? null : { commenterName: "commenter_user" }
   );
   mockPrisma.deliveryLog.upsert.mockResolvedValue({});
   mockPrisma.deliveryLog.update.mockReset().mockResolvedValue({});
@@ -930,9 +930,9 @@ describe("DM Worker — Full Pipeline", () => {
 describe("DM Worker — one private reply per comment", () => {
   it("should skip a campaign when another already used the comment's private reply", async () => {
     mockPrisma.deliveryLog.findFirst.mockImplementation(
-      async (args: { where?: { status?: string } } = {}) =>
-        args.where?.status === "SENT"
-          ? { automation: { name: "openreply 1" } }
+      async (args: { where?: { commentId?: string } } = {}) =>
+        args.where?.commentId
+          ? { status: "SENT", automation: { name: "openreply 1" } }
           : { commenterName: "commenter_user" }
     );
 
