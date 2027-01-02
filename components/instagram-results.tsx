@@ -1,8 +1,9 @@
 "use client";
 
 /**
- * Instagram results on the home page: totals for recent posts, follower trend
- * and a per-post table. It loads on its own: the server answers from saved data,
+ * Instagram results on the home page: totals for the posts published in the
+ * chosen dates, follower trend and a per-post table. Instagram reports each post
+ * as one running total, so these are not numbers gained during those dates. It loads on its own: the server answers from saved data,
  * but the first load waits for Instagram, which can take seconds. Views, reach, saved and shares need the insights
  * permission; likes and comments are always available.
  */
@@ -33,13 +34,6 @@ type OverviewPayload = {
   pending?: boolean;
 };
 
-const COUNT_OPTIONS = [
-  { value: "25", label: "Last 25" },
-  { value: "50", label: "Last 50" },
-  { value: "100", label: "Last 100" },
-  { value: "all", label: "All time" },
-] as const;
-
 // While the server is refreshing its saved data.
 const READ_AGAIN_MS = 3_000;
 
@@ -48,10 +42,9 @@ const POSTS_SHOWN = 5;
 const LINK_BUTTON =
   "rounded border border-border px-3 py-1.5 text-sm text-muted hover:text-foreground";
 
-function overviewUrl(accountId: string, count: string) {
-  const params = new URLSearchParams();
+function overviewUrl(accountId: string, query: Record<string, string>) {
+  const params = new URLSearchParams(query);
   if (accountId !== "all") params.set("instagramAccountId", accountId);
-  params.set("count", count);
   return `/api/instagram/overview?${params}`;
 }
 
@@ -62,16 +55,27 @@ function formatNumber(n: number | null, locale: Locale): string {
   return n.toLocaleString(locale);
 }
 
-export default function InstagramResults({ accountId }: { accountId: string }) {
+export default function InstagramResults({
+  accountId,
+  query,
+  period,
+  onShowAll,
+}: {
+  accountId: string;
+  /** The chosen days, as the API takes them. */
+  query: Record<string, string>;
+  /** The same days to read. Null for all time. */
+  period: string | null;
+  onShowAll: () => void;
+}) {
   const { t } = useI18n();
-  const [count, setCount] = useState("50");
   // Bumped to read the saved data again.
   const [reads, setReads] = useState(0);
   const [loaded, setLoaded] = useState<{
     url: string;
     payload: OverviewPayload;
   } | null>(null);
-  const url = overviewUrl(accountId, count);
+  const url = overviewUrl(accountId, query);
 
   useEffect(() => {
     let current = true;
@@ -103,10 +107,10 @@ export default function InstagramResults({ accountId }: { accountId: string }) {
 
   return (
     <section aria-labelledby="instagram-results" className="space-y-4">
-      <div className="flex items-center justify-between gap-3">
+      <div>
         <h2
           id="instagram-results"
-          className="min-w-0 truncate text-base font-semibold text-foreground"
+          className="truncate text-base font-semibold text-foreground"
         >
           Instagram
           {data && (
@@ -115,18 +119,11 @@ export default function InstagramResults({ accountId }: { accountId: string }) {
             </span>
           )}
         </h2>
-        <select
-          value={count}
-          aria-label={t("Range")}
-          onChange={(event) => setCount(event.target.value)}
-          className="shrink-0 rounded border border-border bg-surface px-2 py-1.5 text-sm text-foreground"
-        >
-          {COUNT_OPTIONS.map((option) => (
-            <option key={option.value} value={option.value}>
-              {t(option.label)}
-            </option>
-          ))}
-        </select>
+        <p className="mt-1 text-sm text-muted">
+          {period
+            ? t("Posts published {period}. Each number is the post's total so far, not what it gained in these dates.", { period })
+            : t("All published posts. Each number is the post's total so far.")}
+        </p>
       </div>
 
       {data && (
@@ -173,20 +170,57 @@ export default function InstagramResults({ accountId }: { accountId: string }) {
         </div>
       )}
 
-      {data && <Results key={url} data={data} />}
+      {data && (
+        <Results
+          key={url}
+          data={data}
+          onShowAll={period ? onShowAll : undefined}
+        />
+      )}
     </section>
   );
 }
 
-function Results({ data }: { data: OverviewResponse }) {
+/** Says so when posts from the chosen dates are missing. */
+function CoverageNote({ data }: { data: OverviewResponse }) {
+  const { t, locale } = useI18n();
+  const { coverage, loaded } = data;
+  if (coverage === "complete" || !loaded.oldest) return null;
+  const count = loaded.posts.toLocaleString(locale);
+  return (
+    <p role="status" className="panel rounded p-4 text-sm text-foreground">
+      {coverage === "loading"
+        ? t("Loading older posts. Until then only the latest {count} posts are counted.", { count })
+        : t("Only the latest {count} posts could be loaded, back to {date}. Older posts are missing from these numbers.", {
+            count,
+            date: new Date(loaded.oldest).toLocaleDateString(locale, {
+              dateStyle: "medium",
+            }),
+          })}
+    </p>
+  );
+}
+
+function Results({
+  data,
+  onShowAll,
+}: {
+  data: OverviewResponse;
+  onShowAll?: () => void;
+}) {
   const { t, label, locale } = useI18n();
   const { totals, posts, insightsAvailable, followers, followerHistory } = data;
+  // No posts because none could be read is unknown, not zero.
+  const unknown = posts.length === 0 && data.coverage !== "complete";
+  const basic = (n: number) => formatNumber(unknown ? null : n, locale);
   // Without the permission these totals are a sum of nothing, not a zero.
-  const insight = (n: number) =>
-    formatNumber(insightsAvailable ? n : null, locale);
+  const insight = (n: number | null) =>
+    formatNumber(insightsAvailable && !unknown ? n : null, locale);
 
   return (
     <>
+      <CoverageNote data={data} />
+
       {/* Zernio accounts have no permission to grant; their note is below. */}
       {!insightsAvailable && posts.length > 0 && data.provider !== "ZERNIO" && (
         <div className="panel rounded p-4 text-sm">
@@ -205,18 +239,15 @@ function Results({ data }: { data: OverviewResponse }) {
       <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         <StatCard label={t("Views")} value={insight(totals.views)} />
         <StatCard label={t("Reach")} value={insight(totals.reach)} />
-        <StatCard label={t("Likes")} value={formatNumber(totals.likes, locale)} />
-        <StatCard
-          label={t("Comments")}
-          value={formatNumber(totals.comments, locale)}
-        />
+        <StatCard label={t("Likes")} value={basic(totals.likes)} />
+        <StatCard label={t("Comments")} value={basic(totals.comments)} />
       </div>
 
       {(followers !== null || followerHistory.length > 0) && (
         <FollowerChart data={followerHistory} followers={followers} />
       )}
 
-      <PostTable data={data} />
+      <PostTable data={data} onShowAll={onShowAll} />
 
       {data.limitations?.map((note) => (
         <p key={note} className="text-xs text-muted">
@@ -236,7 +267,13 @@ const METRICS = [
   ["shares", "Shares"],
 ] as const;
 
-function PostTable({ data }: { data: OverviewResponse }) {
+function PostTable({
+  data,
+  onShowAll,
+}: {
+  data: OverviewResponse;
+  onShowAll?: () => void;
+}) {
   const { t, locale } = useI18n();
   const [showAll, setShowAll] = useState(false);
   const { posts, totals, insightsAvailable } = data;
@@ -252,15 +289,27 @@ function PostTable({ data }: { data: OverviewResponse }) {
         {t("Posts")}
         <span className="ml-2 font-normal text-muted">
           {totals.posts.toLocaleString(locale)}
-          {data.truncated && data.requestedCount === "all"
-            ? t(" (capped at {count})", { count: totals.posts })
-            : ""}
         </span>
       </h3>
       {posts.length === 0 ? (
-        <p className="py-8 text-center text-sm text-muted">
-          {t("No posts found")}
-        </p>
+        <div className="py-8 text-center text-sm text-muted">
+          <p>
+            {data.coverage !== "complete"
+              ? t("Posts from these dates are not available.")
+              : onShowAll
+                ? t("No posts were published in these dates.")
+                : t("No posts found")}
+          </p>
+          {onShowAll && (
+            <button
+              type="button"
+              onClick={onShowAll}
+              className={`mt-4 ${LINK_BUTTON}`}
+            >
+              {t("Show all time")}
+            </button>
+          )}
+        </div>
       ) : (
         <>
           {/* Eight columns can't compress into a phone; let the table keep its
@@ -316,6 +365,11 @@ function PostTable({ data }: { data: OverviewResponse }) {
                       {new Date(post.timestamp).toLocaleDateString(locale, {
                         month: "short",
                         day: "numeric",
+                        // All time can reach back years.
+                        ...(post.timestamp.slice(0, 4) ===
+                        posts[0].timestamp.slice(0, 4)
+                          ? {}
+                          : { year: "numeric" }),
                       })}
                     </td>
                   </tr>

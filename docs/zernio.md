@@ -35,6 +35,7 @@ A saved Zernio connection has one selected profile. Importing never changes an a
 | Incoming comments, DMs, and follow-gate postbacks | Delivered through OpenReply’s signed Zernio webhook subscription and processed by its campaign queue. |
 | Post picker | Shows the **latest 25 posts**. Older posts are not available through this picker. |
 | Post reporting and analytics | Require Zernio’s **analytics add-on** and synced data. Missing data is not evidence of zero activity. |
+| Dates on Home | Posts are picked by publish date from the **latest 25 posts**, and each number is the post’s total so far. Home says so when the chosen dates reach further back. |
 | Follower count snapshots | Can be **up to 24 hours old**. They are reporting snapshots, not live follower checks. |
 | Follow gate | Uses follower status when available. Unknown remains unknown and the existing fail-open behavior is preserved. |
 | Inbox | Opening conversations and sending replies are supported. A preview is omitted when the API does not provide message direction; this does not mean the thread is empty. |

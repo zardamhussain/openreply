@@ -18,22 +18,29 @@ function forAccount(socialAccountId: string | null) {
 // Who a click belongs to. Mirrors clickVisitorKey in ./analytics.
 const VISITOR = Prisma.sql`COALESCE('r:' || NULLIF("recipientHash", ''), 'ip:' || NULLIF("ipHash", ''), 'click:' || "id")`;
 
-/** Unique clicks, overall and for those with a click since `monthStart`. */
+/** Created within a period; the end is not included. */
+function within(start: Date | null, end: Date) {
+  return Prisma.sql`${start ? Prisma.sql`AND "createdAt" >= ${utc(start)}` : Prisma.empty}
+    AND "createdAt" < ${utc(end)}`;
+}
+
+/** Unique clicks in a period: a person counts once per campaign. */
 export async function countWorkspaceClicks(
   workspaceId: string,
   socialAccountId: string | null,
-  monthStart: Date
-): Promise<{ total: number; month: number }> {
-  const [row] = await prisma.$queryRaw<[{ total: number; month: number }]>`
-    SELECT count(*)::int AS total,
-           (count(*) FILTER (WHERE last >= ${utc(monthStart)}))::int AS month
+  start: Date | null,
+  end: Date
+): Promise<number> {
+  const [row] = await prisma.$queryRaw<[{ count: number }]>`
+    SELECT count(*)::int AS count
     FROM (
-      SELECT max("createdAt") AS last
+      SELECT 1
       FROM "LinkClick"
       WHERE "workspaceId" = ${workspaceId} ${forAccount(socialAccountId)}
+        ${within(start, end)}
       GROUP BY "automationId", ${VISITOR}
     ) visitors`;
-  return row;
+  return row.count;
 }
 
 /** Distinct people who have interacted, shown as "contacts". */
@@ -52,20 +59,22 @@ export async function countContacts(
   return row.count;
 }
 
-/** Sent deliveries at or after each start date, in the order given. */
-export async function countSentSince(
+/**
+ * Deliveries per status in each bucket. A bucket runs from its start to the
+ * next one's, the last one to `end`. Buckets without deliveries are absent.
+ */
+export async function countDeliveries(
   workspaceId: string,
   socialAccountId: string | null,
-  starts: Date[]
-): Promise<{ total: number; since: number[] }> {
-  const columns = starts.map(
-    (start) => Prisma.sql`count(*) FILTER (WHERE "createdAt" >= ${utc(start)})`
-  );
-  const [row] = await prisma.$queryRaw<[{ total: number; since: number[] }]>`
-    SELECT count(*)::int AS total,
-           ARRAY[${Prisma.join(columns)}]::int[] AS since
+  starts: Date[],
+  end: Date
+): Promise<{ bucket: number; status: string; count: number }[]> {
+  return prisma.$queryRaw`
+    SELECT width_bucket("createdAt", ARRAY[${Prisma.join(starts.map(utc))}]) - 1 AS bucket,
+           "status"::text AS status,
+           count(*)::int AS count
     FROM "DeliveryLog"
-    WHERE "workspaceId" = ${workspaceId}
-      AND "status" = 'SENT' ${forAccount(socialAccountId)}`;
-  return row;
+    WHERE "workspaceId" = ${workspaceId} ${forAccount(socialAccountId)}
+      ${within(starts[0], end)}
+    GROUP BY 1, 2`;
 }

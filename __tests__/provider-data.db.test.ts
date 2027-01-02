@@ -364,15 +364,73 @@ describe.skipIf(!databaseUrl)("saved provider data on real PostgreSQL", () => {
     for (const { id } of posts)
       zernio(`postId=${id}`, { body: { platformAnalytics: [{ platformPostId: id, accountId: "z-a1", analytics: { lastUpdated: "x", reach: 100 } }] } });
     await runRefresh(overview);
-    const before = await get(getOverview, "instagramAccountId=a1&count=all");
-    expect(before.data).toMatchObject({ insightsAvailable: true, requestedCount: "all", totals: { posts: 2, reach: 200, likes: 3 } });
-    expect((await get(getOverview, "instagramAccountId=a1&count=1")).data.totals.posts).toBe(1);
+    const before = await get(getOverview, "instagramAccountId=a1&from=2026-11-01&tz=Asia/Kolkata");
+    expect(before.data).toMatchObject({ insightsAvailable: true, coverage: "complete", totals: { posts: 2, reach: 200, likes: 3 } });
+    expect((await get(getOverview, "instagramAccountId=a1&from=2026-12-02")).data.totals.posts).toBe(0);
+    expect((await get(getOverview, "instagramAccountId=a1&from=2026-13-01")).status).toBe(400);
 
     await makeStale(overview);
     zernio("postId=p2", { status: 429 });
     await runRefresh(overview);
-    const after = await get(getOverview, "instagramAccountId=a1&count=all");
+    const after = await get(getOverview, "instagramAccountId=a1&from=2026-11-01&tz=Asia/Kolkata");
     expect(after.data.totals.reach).toBe(200);
     expect(after.data.freshness.error.code).toBe("RATE_LIMITED");
+  });
+
+  const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000);
+  const savePosts = (size: number, count: number, accountId = "a1") =>
+    state.db.providerSnapshot.create({
+      data: {
+        workspaceId: "w1", socialAccountId: accountId, kind: "overview", key: String(size), fetchedAt: new Date(),
+        data: {
+          insightsAvailable: true, followers: null,
+          // One post a day, newest first.
+          posts: Array.from({ length: count }, (_, i) => ({
+            id: `p${i}`, caption: null, permalink: null, thumbnailUrl: null, mediaType: "IMAGE",
+            timestamp: daysAgo(i).toISOString(), views: 1, reach: 1, likes: 1, comments: 1, saved: 1, shares: 1,
+          })),
+        },
+      },
+    });
+  const since = (days: number) => `instagramAccountId=a1&from=${daysAgo(days).toISOString().slice(0, 10)}`;
+
+  it("says when Zernio's 25 posts do not reach back to the start of the range", async () => {
+    await savePosts(25, 25);
+    const week = await get(getOverview, since(6));
+    expect(week.data).toMatchObject({ coverage: "complete", totals: { posts: 7, views: 7 } });
+    const quarter = await get(getOverview, since(89));
+    expect(quarter.data).toMatchObject({ coverage: "partial", loaded: { posts: 25 }, totals: { posts: 25 } });
+    expect(quarter.data.loaded.oldest.slice(0, 10)).toBe(daysAgo(24).toISOString().slice(0, 10));
+    expect((await get(getOverview, "instagramAccountId=a1")).data.coverage).toBe("partial");
+    // Changing the range asked nobody for anything.
+    expect(state.requested).toHaveLength(0);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("fetches more Meta posts only for a range that needs them, and shows what it has meanwhile", async () => {
+    await state.db.socialAccount.update({ where: { id: "a1" }, data: { provider: "META", zernioAccountId: null, zernioConnectionId: null } });
+    await savePosts(50, 50);
+    expect((await get(getOverview, since(29))).data).toMatchObject({ coverage: "complete", totals: { posts: 30 } });
+    expect(state.requested).toHaveLength(0);
+
+    const waiting = await get(getOverview, since(89));
+    expect(waiting.data).toMatchObject({ coverage: "loading", totals: { posts: 50 }, freshness: { refreshing: true } });
+    expect(state.requested.map((ref) => ref.key)).toEqual(["100"]);
+
+    await savePosts(100, 100);
+    state.requested = [];
+    expect((await get(getOverview, since(89))).data).toMatchObject({ coverage: "complete", totals: { posts: 90 } });
+    expect(state.requested).toHaveLength(0);
+
+    // All time goes straight to the largest size, and a failure keeps the rest.
+    await state.db.providerSnapshot.create({
+      data: {
+        workspaceId: "w1", socialAccountId: "a1", kind: "overview", key: "500", attemptedAt: new Date(Date.now() + 60_000),
+        nextAttemptAt: new Date(Date.now() + 600_000), failures: 1, errorCode: "RATE_LIMITED", errorMessage: "slow down",
+      },
+    });
+    expect((await get(getOverview, "instagramAccountId=a1")).data).toMatchObject({
+      coverage: "partial", totals: { posts: 50 }, freshness: { refreshing: false, error: { code: "RATE_LIMITED" } },
+    });
   });
 });

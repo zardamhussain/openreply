@@ -61,8 +61,6 @@ const labels: Record<string, StaticMessageKey> = {
   ACTIVATING: "Activating",
   ACTIVE: "Active",
   // Notes the overview API adds for accounts connected through Zernio.
-  "Post reporting covers the 25 most recent Instagram posts.":
-    "Post reporting covers the 25 most recent Instagram posts.",
   "Insights and follower history require the Zernio Analytics add-on and reflect its last sync. Missing metrics remain unavailable.":
     "Insights and follower history require the Zernio Analytics add-on and reflect its last sync. Missing metrics remain unavailable.",
 };

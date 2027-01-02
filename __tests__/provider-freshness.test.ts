@@ -7,7 +7,7 @@ import {
   type Freshness,
   type SnapshotState,
 } from "../lib/provider-data/freshness";
-import { overviewKey } from "../lib/provider-data/overview";
+import { coversSince, postsWithin, sumPosts } from "../lib/provider-data/overview";
 import {
   mergeThread,
   messagingWindow,
@@ -175,8 +175,35 @@ describe("what Zernio says is left", () => {
   });
 });
 
-it("maps any requested range to a few saved ones", () => {
-  expect(["all", 1, 50, 51, 9999].map((n) => overviewKey("META", n as number)))
-    .toEqual(["500", "25", "50", "100", "500"]);
-  expect(overviewKey("ZERNIO", "all")).toBe("25");
+describe("posts in a date range", () => {
+  const post = (timestamp: string, views: number | null = 1) => ({
+    id: timestamp, caption: null, permalink: null, thumbnailUrl: null, mediaType: "IMAGE", timestamp,
+    views, reach: 2, likes: 3, comments: 4, saved: null, shares: 0,
+  });
+  const start = new Date("2026-12-26T18:30:00Z");
+  const end = new Date("2027-01-02T18:30:00Z");
+
+  it("includes the first instant and leaves out the last, also with Instagram's offset format", () => {
+    const posts = ["2027-01-02T18:30:00+0000", "2027-01-02T18:29:59+0000", "2026-12-26T18:30:00+0000", "2026-12-26T18:29:59+0000"].map((t) => post(t));
+    expect(postsWithin(posts, start, end)).toEqual(posts.slice(1, 3));
+    expect(postsWithin(posts, null, end)).toEqual(posts.slice(1));
+  });
+
+  it("knows when the saved posts may not reach back far enough", () => {
+    const older = post("2026-12-01T00:00:00Z");
+    const newer = post("2027-01-01T00:00:00Z");
+    expect(coversSince([newer, older], 2, start)).toBe(true);
+    expect(coversSince([newer, newer], 2, start)).toBe(false);
+    // An old pinned post at the top proves nothing.
+    expect(coversSince([older, newer], 2, start)).toBe(false);
+    // Fewer than asked for is the whole account.
+    expect(coversSince([newer], 2, start)).toBe(true);
+    expect(coversSince([], 2, null)).toBe(true);
+    expect(coversSince([newer, older], 2, null)).toBe(false);
+  });
+
+  it("does not turn a missing number into zero", () => {
+    expect(sumPosts([post("x", null), post("y", 5)])).toMatchObject({ posts: 2, views: 5, saved: null, shares: 0, likes: 6 });
+    expect(sumPosts([])).toMatchObject({ posts: 0, views: 0, likes: 0 });
+  });
 });

@@ -4,8 +4,8 @@
  * Followers Over Time
  *
  * Single-series line chart over stored daily snapshots. Deliberately separate
- * from the Overview stat tiles: those sum the selected posts, while this is an
- * account-level total that ignores the post range.
+ * from the Overview stat tiles: those sum the selected posts, while this is the
+ * account's total on each of the chosen dates.
  *
  * History depth is limited by what has been snapshotted — Instagram only serves
  * ~30 days of account insights, so earlier days exist only if this instance was
@@ -132,11 +132,10 @@ export default function FollowerChart({
 
       {data.length < 2 ? (
         <div className="mt-6 rounded border border-border bg-surface/60 p-6 text-center">
-          <p className="text-sm text-foreground">{t("Collecting follower history")}</p>
+          <p className="text-sm text-foreground">
+            {t("Not enough follower history in these dates")}
+          </p>
           <p className="mt-1 text-sm text-muted">
-            {data.length === 0
-              ? t("No snapshots recorded yet.")
-              : t("One day recorded so far.")}{" "}
             {t("A point is added daily — the chart appears once there are at least two.")}
           </p>
         </div>

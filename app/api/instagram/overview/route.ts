@@ -2,18 +2,20 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCurrentWorkspaceId } from "@/lib/auth";
 import { prisma } from "@/lib/db/client";
 import { getWorkspaceInstagramAccount } from "@/lib/instagram-accounts";
+import { readPeriod } from "@/lib/date-range";
 import type { Freshness } from "@/lib/provider-data/freshness";
 import {
-  MAX_POSTS,
-  overviewKey,
+  loadOverview,
+  postsWithin,
   sumPosts,
-  type OverviewSnapshot,
+  type Coverage,
 } from "@/lib/provider-data/overview";
-import { loadSaved } from "@/lib/provider-data/view";
 import {
   getFollowerHistory,
   type FollowerHistoryPoint,
 } from "@/lib/reports/follower-history";
+
+const ALL_HISTORY_DAYS = 20 * 366;
 
 export interface OverviewPost {
   id: string;
@@ -33,25 +35,30 @@ export interface OverviewPost {
 export interface OverviewResponse {
   account: { id: string; username: string };
   accounts: Array<{ id: string; username: string; platformUserId: string }>;
-  requestedCount: "all" | number;
-  truncated: boolean;
+  /** Whether every post published in the period is included. */
+  coverage: Coverage;
+  /** What was read from the provider, to explain an incomplete period. */
+  loaded: { posts: number; oldest: string | null };
   insightsAvailable: boolean;
   /** Current follower total, or null if Instagram did not return it. */
   followers: number | null;
   /**
-   * Follower total per day, ascending. Independent of the selected post range —
-   * limited to what has been snapshotted plus any 30-day insights backfill.
+   * Follower total per day in the period, ascending. Limited to what has been
+   * snapshotted plus any insights backfill.
    */
   followerHistory: FollowerHistoryPoint[];
+  /**
+   * Sums over `posts`, each counted in full since it was published. These are
+   * not the numbers gained during the period.
+   */
   totals: {
     posts: number;
-    views: number;
-    reach: number;
+    views: number | null;
+    reach: number | null;
     likes: number;
     comments: number;
-    saved: number;
-    shares: number;
-    interactions: number;
+    saved: number | null;
+    shares: number | null;
   };
   posts: OverviewPost[];
   provider?: "META" | "ZERNIO";
@@ -65,6 +72,14 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(
       { success: false, error: "Unauthorized" },
       { status: 401 }
+    );
+  }
+
+  const period = readPeriod(request.nextUrl.searchParams);
+  if (!period) {
+    return NextResponse.json(
+      { success: false, error: "Invalid date range" },
+      { status: 400 }
     );
   }
 
@@ -93,26 +108,9 @@ export async function GET(request: NextRequest) {
     select: { id: true, username: true, platformUserId: true },
   });
 
-  // `count` is either "all" or a positive integer (last N posts).
-  const countParam = request.nextUrl.searchParams.get("count");
-  const parsedCount = countParam ? Number.parseInt(countParam, 10) : NaN;
-  const requestedCount: "all" | number =
-    countParam === "all"
-      ? "all"
-      : Number.isFinite(parsedCount)
-        ? Math.max(parsedCount, 1)
-        : 50;
-
-  const saved = await loadSaved<OverviewSnapshot>(
-    {
-      workspaceId,
-      socialAccountId: account.id,
-      kind: "overview",
-      key: overviewKey(account.provider, requestedCount),
-    },
-    account.updatedAt,
-    { force: request.nextUrl.searchParams.get("refresh") === "1" }
-  );
+  const { saved, coverage } = await loadOverview(account, period.start, {
+    force: request.nextUrl.searchParams.get("refresh") === "1",
+  });
 
   if (saved.status !== "ready") {
     const pending = saved.status === "pending";
@@ -136,26 +134,36 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const target = requestedCount === "all" ? MAX_POSTS : requestedCount;
-  const posts = saved.data.posts.slice(0, target);
-  const isZernio = account.provider === "ZERNIO";
+  const loaded = saved.data.posts;
+  const posts = postsWithin(loaded, period.start, period.end);
+  const { from, to } = period.days;
+  // Follower days are UTC days, so a day either side of the viewer's may count.
+  const historyDays = from
+    ? Math.ceil((Date.now() - Date.parse(from)) / 86_400_000)
+    : ALL_HISTORY_DAYS;
+  const history = await getFollowerHistory(account.id, historyDays);
   const data: OverviewResponse = {
     account: { id: account.id, username: account.username },
     accounts,
-    requestedCount,
     provider: account.provider,
-    limitations: isZernio
-      ? [
-          "Post reporting covers the 25 most recent Instagram posts.",
-          "Insights and follower history require the Zernio Analytics add-on and reflect its last sync. Missing metrics remain unavailable.",
-        ]
-      : [],
-    truncated: posts.length >= MAX_POSTS || (isZernio && posts.length >= 25),
+    limitations:
+      account.provider === "ZERNIO"
+        ? [
+            "Insights and follower history require the Zernio Analytics add-on and reflect its last sync. Missing metrics remain unavailable.",
+          ]
+        : [],
+    coverage,
+    loaded: {
+      posts: loaded.length,
+      oldest: loaded.at(-1)?.timestamp ?? null,
+    },
     insightsAvailable: saved.data.insightsAvailable,
     followers: saved.data.followers,
-    followerHistory: await getFollowerHistory(account.id),
+    followerHistory: history.filter(
+      ({ date }) => (!from || date >= from) && date <= to
+    ),
     // Followers is a point-in-time figure and deliberately not part of
-    // `totals`, which sums over the selected posts.
+    // `totals`, which sums over the posts in the period.
     totals: sumPosts(posts),
     posts,
     freshness: saved.freshness,

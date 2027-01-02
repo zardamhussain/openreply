@@ -3,65 +3,102 @@
 /**
  * Home Page
  *
- * This month's campaign numbers and recent activity, then results from
- * Instagram. The two load separately: the first comes from our own database,
- * the second waits for Instagram.
+ * Campaign numbers and recent activity, then results from Instagram, all for
+ * the dates chosen at the top. The two load separately: the first comes from
+ * our own database, the second may wait for Instagram. The account and the dates
+ * live in the URL, so reload, back and a copied link keep them.
  */
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useI18n } from "@/lib/i18n/provider";
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import type { DashboardStats as Stats } from "@/app/api/dashboard/stats/route";
 import AccountSelect, { type AccountOption } from "@/components/account-select";
+import DateRangeFilter from "@/components/date-range-filter";
 import InstagramResults from "@/components/instagram-results";
+import MessageChart from "@/components/message-chart";
 import { fetchApi, peekApi } from "@/lib/api-cache";
 import StatCard from "@/components/stat-card";
 import StatusBadge from "@/components/status-badge";
+import {
+  periodQuery,
+  RANGE_LABELS,
+  readRange,
+  resolveRange,
+  type DayRange,
+  type RangeChoice,
+} from "@/lib/date-range";
+import { useToday } from "@/lib/use-today";
 
-interface DashboardStats {
-  userName: string | null;
-  contactsCount: number;
-  activeAutomations: number;
-  dmsSentMonth: number;
-  dmsSkippedMonth: number;
-  dmsFailedMonth: number;
-  clicksThisMonth: number;
-  ctrThisMonth: number;
-  socialAccounts: AccountOption[];
-  dailyDMs: { date: string; count: number }[];
-  recentLogs: Array<{
-    id: string;
-    commenterName: string | null;
-    commentText: string;
-    status: string;
-    socialAccount?: { username: string };
-  }>;
-}
-
+type DashboardStats = Stats & { socialAccounts: AccountOption[] };
 type StatsResponse = { success: boolean; data: DashboardStats };
 
-const RECENT_SHOWN = 5;
+function statsUrl(accountId: string, query: Record<string, string>) {
+  const params = new URLSearchParams(query);
+  if (accountId !== "all") params.set("socialAccountId", accountId);
+  return `/api/dashboard/stats?${params}`;
+}
 
-function statsUrl(accountId: string) {
-  return accountId === "all"
-    ? "/api/dashboard/stats"
-    : `/api/dashboard/stats?socialAccountId=${encodeURIComponent(accountId)}`;
+/** Next.js picks this up in useSearchParams without asking the server. */
+function updateUrl(changes: Record<string, string | null>) {
+  const params = new URLSearchParams(window.location.search);
+  for (const [name, value] of Object.entries(changes)) {
+    if (value === null) params.delete(name);
+    else params.set(name, value);
+  }
+  window.history.pushState(null, "", `?${params}`);
+}
+
+function formatDays({ from, to }: DayRange, locale: string) {
+  if (!from) return null;
+  return new Intl.DateTimeFormat(locale, {
+    dateStyle: "medium",
+    timeZone: "UTC",
+  }).formatRange(Date.parse(from), Date.parse(to));
 }
 
 export default function HomePage() {
+  // useSearchParams needs the boundary in a production build.
+  return (
+    <Suspense fallback={<CampaignSkeleton />}>
+      <Home />
+    </Suspense>
+  );
+}
+
+function Home() {
   const { t, locale } = useI18n();
-  const [accountId, setAccountId] = useState("all");
-  const url = statsUrl(accountId);
+  const params = useSearchParams();
+  const today = useToday();
+  // The last answer, whatever it was for: the greeting and account list stay
+  // while another account or range loads.
+  const [known, setKnown] = useState<DashboardStats | null>(null);
   // `stats` is null when the request for `url` failed.
   const [loaded, setLoaded] = useState<{
     url: string;
     stats: DashboardStats | null;
   } | null>(null);
-  // Greeting and account list, which stay while another account loads.
-  const [known, setKnown] = useState<DashboardStats | null>(
-    () => peekApi<StatsResponse>(statsUrl("all"))?.data ?? null
-  );
+
+  const range = readRange(params);
+  const days = today ? resolveRange(range, today) : null;
+  const period = days && formatDays(days, locale);
+  const title =
+    range.id === "custom" && period ? period : t(RANGE_LABELS[range.id]);
+  const query =
+    days &&
+    periodQuery(days, Intl.DateTimeFormat().resolvedOptions().timeZone);
+
+  // An account that is no longer connected is as good as none.
+  const asked = params.get("account") ?? "all";
+  const accountId =
+    known && !known.socialAccounts.some((account) => account.id === asked)
+      ? "all"
+      : asked;
+  const url = query && statsUrl(accountId, query);
 
   useEffect(() => {
+    if (!url) return;
     let current = true;
     fetchApi<StatsResponse>(url)
       .then((payload) => (payload.success ? payload.data : null))
@@ -76,25 +113,37 @@ export default function HomePage() {
     };
   }, [url]);
 
-  const stats =
-    loaded?.url === url ? loaded.stats : peekApi<StatsResponse>(url)?.data;
-  const accounts = known?.socialAccounts ?? [];
+  const stats = !url
+    ? undefined
+    : loaded?.url === url
+      ? loaded.stats
+      : peekApi<StatsResponse>(url)?.data;
+  const shown = known ?? stats;
+  const accounts = shown?.socialAccounts ?? [];
   // Until the accounts are known, assume Instagram so its data starts loading.
   const showInstagram =
-    !known ||
+    !shown ||
     accounts.some(
       (account) =>
         account.platform === "INSTAGRAM" &&
         (accountId === "all" || account.id === accountId)
     );
 
+  function setRange(next: RangeChoice) {
+    updateUrl({
+      range: next.id,
+      from: next.id === "custom" ? next.from : null,
+      to: next.id === "custom" ? next.to : null,
+    });
+  }
+
   return (
     <div className="space-y-8">
-      <div className="flex min-h-9 flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        {known && (
+      <div className="flex min-h-9 flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+        {shown && (
           <div className="min-w-0">
             <h2 className="truncate text-xl font-semibold text-foreground sm:text-2xl">
-              {t("Hello, {name}!", { name: known.userName ?? t("there") })}
+              {t("Hello, {name}!", { name: shown.userName ?? t("there") })}
             </h2>
             {stats && (
               <p className="mt-1 text-sm text-muted">
@@ -103,16 +152,24 @@ export default function HomePage() {
             )}
           </div>
         )}
-        {accounts.length > 1 && (
-          <AccountSelect
-            accounts={accounts}
-            value={accountId}
-            onChange={setAccountId}
+        <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-end lg:ml-auto lg:justify-end">
+          {accounts.length > 1 && (
+            <AccountSelect
+              accounts={accounts}
+              value={accountId}
+              onChange={(id) => updateUrl({ account: id === "all" ? null : id })}
+            />
+          )}
+          <DateRangeFilter
+            range={range}
+            days={days}
+            today={today}
+            onChange={setRange}
           />
-        )}
+        </div>
       </div>
 
-      {known && accounts.length === 0 && (
+      {shown && accounts.length === 0 && (
         <div className="panel flex flex-wrap items-center justify-between gap-3 rounded p-4">
           <p className="text-sm text-foreground">
             {t("Connect an Instagram professional account to launch campaigns.")}
@@ -132,9 +189,22 @@ export default function HomePage() {
           {t("Could not load campaign numbers. Reload the page to try again.")}
         </p>
       )}
-      {stats && <CampaignNumbers stats={stats} />}
+      {stats && (
+        <CampaignNumbers
+          stats={stats}
+          title={title}
+          period={range.id === "custom" ? null : period}
+        />
+      )}
 
-      {showInstagram && <InstagramResults accountId={accountId} />}
+      {showInstagram && query && (
+        <InstagramResults
+          accountId={accountId}
+          query={query}
+          period={period}
+          onShowAll={() => setRange({ id: "all" })}
+        />
+      )}
     </div>
   );
 }
@@ -158,63 +228,57 @@ function CampaignSkeleton() {
   );
 }
 
-function CampaignNumbers({ stats }: { stats: DashboardStats }) {
-  const { t, label, locale } = useI18n();
-  const maxDM = Math.max(...stats.dailyDMs.map((day) => day.count), 1);
+function CampaignNumbers({
+  stats,
+  title,
+  period,
+}: {
+  stats: DashboardStats;
+  title: string;
+  /** The dates behind a title like "Last 7 days". */
+  period: string | null;
+}) {
+  const { t, locale } = useI18n();
 
   return (
-    <section aria-labelledby="this-month" className="space-y-4">
-      <h2 id="this-month" className="text-base font-semibold text-foreground">
-        {t("This month")}
+    <section aria-labelledby="campaign-numbers" className="space-y-4">
+      <h2 id="campaign-numbers" className="text-base font-semibold text-foreground">
+        {title}
+        {period && (
+          <span className="ml-2 text-sm font-normal text-muted">{period}</span>
+        )}
       </h2>
       <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         <StatCard
           label={t("Messages Sent")}
-          value={stats.dmsSentMonth.toLocaleString(locale)}
-          note={t("{count} skipped", { count: stats.dmsSkippedMonth.toLocaleString(locale) })}
+          value={stats.dmsSent.toLocaleString(locale)}
+          note={t("{count} skipped", { count: stats.dmsSkipped.toLocaleString(locale) })}
         />
         <StatCard
           label={t("Failed")}
-          value={stats.dmsFailedMonth.toLocaleString(locale)}
+          value={stats.dmsFailed.toLocaleString(locale)}
         />
         <StatCard
           label={t("Clicks")}
-          value={stats.clicksThisMonth.toLocaleString(locale)}
-          note={`${stats.ctrThisMonth}${t("% CTR")}`}
+          value={stats.clicks.toLocaleString(locale)}
+          note={
+            stats.ctr === null
+              ? undefined
+              : `${stats.ctr.toLocaleString(locale)}${t("% CTR")}`
+          }
         />
         <StatCard
           label={t("Active Campaigns")}
           value={stats.activeAutomations.toLocaleString(locale)}
+          note={t("Right now")}
         />
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <div className="panel flex flex-col rounded p-4 sm:p-6">
-          <h3 className="mb-6 text-sm font-semibold text-foreground">
-            {t("DMs — Last 7 Days")}
-          </h3>
-          <div className="flex min-h-40 flex-1 items-stretch gap-1.5 sm:gap-2">
-            {stats.dailyDMs.map((day) => (
-              <div key={day.date} className="flex min-w-0 flex-1 flex-col items-center gap-2">
-                <span className="text-xs font-medium text-muted">
-                  {day.count.toLocaleString(locale)}
-                </span>
-                {/* The bar is positioned in a wrapper that fills the column's
-                    free space, which a percentage height can refer to. */}
-                <div className="relative w-full flex-1">
-                  <div
-                    className="absolute inset-x-0 bottom-0 min-h-[4px] rounded-sm bg-accent"
-                    style={{ height: `${Math.max((day.count / maxDM) * 100, 4)}%` }}
-                  />
-                </div>
-                {/* Seven labels share a phone's width, so they must not wrap. */}
-                <span className="w-full truncate text-center text-[10px] text-muted">
-                  {label(day.date)}
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
+        <MessageChart
+          chart={stats.chart}
+          title={t("DMs — {range}", { range: title })}
+        />
 
         <div className="panel rounded p-4 sm:p-6">
           <div className="mb-2 flex items-baseline justify-between gap-3">
@@ -226,10 +290,10 @@ function CampaignNumbers({ stats }: { stats: DashboardStats }) {
             </Link>
           </div>
           {stats.recentLogs.length === 0 && (
-            <p className="py-8 text-center text-sm text-muted">{t("No activity yet")}</p>
+            <p className="py-8 text-center text-sm text-muted">{t("No activity in this period.")}</p>
           )}
           <ul>
-            {stats.recentLogs.slice(0, RECENT_SHOWN).map((log) => (
+            {stats.recentLogs.map((log) => (
               <li
                 key={log.id}
                 className="flex items-center justify-between gap-3 border-b border-border py-2.5 last:border-0"
@@ -239,7 +303,7 @@ function CampaignNumbers({ stats }: { stats: DashboardStats }) {
                     @{log.commenterName ?? "unknown"}
                   </p>
                   <p className="truncate text-xs text-muted">
-                    {log.socialAccount ? `@${log.socialAccount.username} · ` : ""}
+                    {`@${log.socialAccount.username} · `}
                     {log.commentText}
                   </p>
                 </div>

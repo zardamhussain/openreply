@@ -2,16 +2,38 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUserId, getCurrentWorkspaceId } from "@/lib/auth";
 import { prisma } from "@/lib/db/client";
 import { listWorkspaceAccounts } from "@/lib/accounts";
+import { chartBuckets, dayIn, readPeriod, type BucketUnit } from "@/lib/date-range";
 import {
   countContacts,
-  countSentSince,
+  countDeliveries,
   countWorkspaceClicks,
 } from "@/lib/tracking/counts";
-import {
-  calculateCtr,
-  normalizeTopKeywords,
-  summarizeDmStatuses,
-} from "@/lib/tracking/analytics";
+import { calculateCtr, summarizeDmStatuses } from "@/lib/tracking/analytics";
+
+const RECENT_SHOWN = 5;
+
+/** `from`, `to` and `tz` pick the period; see readPeriod. */
+export interface DashboardStats {
+  userName: string | null;
+  /** Everyone who ever interacted, whatever the period. */
+  contactsCount: number;
+  /** Campaigns that are on now, whatever the period. */
+  activeAutomations: number;
+  dmsSent: number;
+  dmsSkipped: number;
+  dmsFailed: number;
+  clicks: number;
+  /** Null when nothing was sent in the period. */
+  ctr: number | null;
+  chart: { unit: BucketUnit; bars: { start: string; count: number }[] };
+  recentLogs: Array<{
+    id: string;
+    commenterName: string | null;
+    commentText: string;
+    status: string;
+    socialAccount: { username: string };
+  }>;
+}
 
 export async function GET(request: NextRequest) {
   const workspaceId = await getCurrentWorkspaceId();
@@ -22,13 +44,15 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const userId = await getCurrentUserId();
+  const period = readPeriod(request.nextUrl.searchParams);
+  if (!period) {
+    return NextResponse.json(
+      { success: false, error: "Invalid date range" },
+      { status: 400 }
+    );
+  }
 
-  const now = new Date();
-  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const weekStart = new Date(todayStart);
-  weekStart.setDate(weekStart.getDate() - 7);
-  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+  const userId = await getCurrentUserId();
   const requestedSocialAccountId =
     request.nextUrl.searchParams.get("socialAccountId");
   const selectedAccountId =
@@ -39,60 +63,72 @@ export async function GET(request: NextRequest) {
     ? { socialAccountId: selectedAccountId }
     : {};
 
-  // The last seven days, oldest first, each starting at local midnight.
-  const dayStarts = Array.from({ length: 7 }, (_, i) => {
-    const day = new Date(todayStart);
-    day.setDate(day.getDate() - (6 - i));
-    return day;
-  });
+  const { start, end, days, timeZone } = period;
+  const inPeriod = {
+    workspaceId,
+    ...accountFilter,
+    createdAt: { ...(start ? { gte: start } : {}), lt: end },
+  };
+
+  async function countPeriod() {
+    let from = days.from;
+    if (from === null) {
+      // All time starts with the first delivery.
+      const first = await prisma.deliveryLog.findFirst({
+        where: { workspaceId: workspaceId!, ...accountFilter },
+        orderBy: { createdAt: "asc" },
+        select: { createdAt: true },
+      });
+      from = first ? dayIn(first.createdAt, timeZone) : days.to;
+      if (from > days.to) from = days.to;
+    }
+    const { unit, starts } = chartBuckets(from, days.to, timeZone);
+    const rows = await countDeliveries(
+      workspaceId!,
+      selectedAccountId,
+      starts,
+      end
+    );
+    return {
+      ...summarizeDmStatuses(
+        rows.map((row) => ({ status: row.status, _count: row.count }))
+      ),
+      chart: {
+        unit,
+        bars: starts.map((barStart, i) => ({
+          start: barStart.toISOString(),
+          count:
+            rows.find((row) => row.bucket === i && row.status === "SENT")
+              ?.count ?? 0,
+        })),
+      },
+    };
+  }
 
   const [
-    workspace,
     accounts,
-    totalAutomations,
     activeAutomations,
-    sent,
-    dmStatusCountsThisMonth,
+    deliveries,
     clicks,
-    topKeywordRows,
     recentLogs,
     user,
     contactsCount,
   ] = await Promise.all([
-    prisma.workspace.findUnique({
-      where: { id: workspaceId },
-      select: {
-        name: true,
-        dmsSentThisPeriod: true,
-      },
-    }),
     listWorkspaceAccounts(workspaceId),
-    prisma.automation.count({ where: { workspaceId, ...accountFilter } }),
     prisma.automation.count({
       where: { workspaceId, isActive: true, ...accountFilter },
     }),
-    countSentSince(workspaceId, selectedAccountId, [
-      weekStart,
-      monthStart,
-      ...dayStarts,
-    ]),
-    prisma.deliveryLog.groupBy({
-      by: ["status"],
-      where: { workspaceId, createdAt: { gte: monthStart }, ...accountFilter },
-      _count: { _all: true },
-    }),
-    countWorkspaceClicks(workspaceId, selectedAccountId, monthStart),
-    prisma.deliveryLog.groupBy({
-      by: ["matchedKeyword"],
-      where: { workspaceId, matchedKeyword: { not: null }, ...accountFilter },
-      _count: { _all: true },
-    }),
+    countPeriod(),
+    countWorkspaceClicks(workspaceId, selectedAccountId, start, end),
     prisma.deliveryLog.findMany({
-      where: { workspaceId, ...accountFilter },
+      where: inPeriod,
       orderBy: { createdAt: "desc" },
-      take: 10,
-      include: {
-        automation: { select: { name: true } },
+      take: RECENT_SHOWN,
+      select: {
+        id: true,
+        commenterName: true,
+        commentText: true,
+        status: true,
         socialAccount: { select: { username: true } },
       },
     }),
@@ -105,53 +141,22 @@ export async function GET(request: NextRequest) {
     countContacts(workspaceId, selectedAccountId),
   ]);
 
-  const [dmsSentWeek, dmsSentMonth, ...sentSinceDay] = sent.since;
-  const dmsSentToday = sentSinceDay[6];
-  const dailyDMs = dayStarts.map((dayStart, i) => ({
-    date: dayStart.toLocaleDateString("en-US", { weekday: "short" }),
-    count: sentSinceDay[i] - (sentSinceDay[i + 1] ?? 0),
-  }));
-
-  const monthlyStatusSummary = summarizeDmStatuses(
-    dmStatusCountsThisMonth.map((row) => ({
-      status: row.status,
-      _count: row._count._all,
-    }))
-  );
-  const topKeywords = normalizeTopKeywords(
-    topKeywordRows.map((row) => ({
-      matchedKeyword: row.matchedKeyword,
-      _count: row._count._all,
-    }))
-  );
-
-  const firstName =
+  const userName =
     user?.name?.trim().split(/\s+/)[0] ||
     user?.email?.split("@")[0] ||
     null;
 
-  return NextResponse.json({
-    success: true,
-    data: {
-      userName: firstName,
-      contactsCount,
-      workspace,
-      ...accounts,
-      selectedSocialAccountId: selectedAccountId,
-      totalAutomations,
-      activeAutomations,
-      dmsSentToday,
-      dmsSentWeek,
-      dmsSentMonth,
-      dmsSkippedMonth: monthlyStatusSummary.skipped,
-      dmsFailedMonth: monthlyStatusSummary.failed,
-      totalDMs: sent.total,
-      clicksThisMonth: clicks.month,
-      totalClicks: clicks.total,
-      ctrThisMonth: calculateCtr(clicks.month, dmsSentMonth),
-      topKeywords,
-      dailyDMs,
-      recentLogs,
-    },
-  });
+  const stats: DashboardStats = {
+    userName,
+    contactsCount,
+    activeAutomations,
+    dmsSent: deliveries.sent,
+    dmsSkipped: deliveries.skipped,
+    dmsFailed: deliveries.failed,
+    clicks,
+    ctr: deliveries.sent > 0 ? calculateCtr(clicks, deliveries.sent) : null,
+    chart: deliveries.chart,
+    recentLogs,
+  };
+  return NextResponse.json({ success: true, data: { ...accounts, ...stats } });
 }
