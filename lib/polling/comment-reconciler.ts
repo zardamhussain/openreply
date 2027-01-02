@@ -466,7 +466,7 @@ async function answerComments(
     select: {
       automationId: true,
       commentId: true, status: true, attempts: true, errorMessage: true,
-      deliveryUnconfirmed: true, dmStoppedAt: true, publicReplySentAt: true,
+      deliveryUnconfirmed: true, publicReplySentAt: true,
       publicReplyDeliveryUnconfirmed: true,
     },
   });
@@ -476,11 +476,11 @@ async function answerComments(
     );
     if (!log) return false;
     const dmStopped = log.status === "SENT" || log.status === "SKIPPED_PLAN_LIMIT" ||
-      log.deliveryUnconfirmed || log.dmStoppedAt || log.attempts >= MAX_COMMENT_SEND_ATTEMPTS ||
+      log.deliveryUnconfirmed || log.attempts >= MAX_COMMENT_SEND_ATTEMPTS ||
       (log.status === "FAILED" && hasLegacyUnconfirmedDelivery(log.errorMessage));
     const replyStopped = !campaign.publicReplyEnabled ||
       log.publicReplySentAt || log.publicReplyDeliveryUnconfirmed;
-    return Boolean(dmStopped) && Boolean(replyStopped);
+    return dmStopped && Boolean(replyStopped);
   };
 
   // Oldest first, so whoever commented earliest gets answered first, capped.

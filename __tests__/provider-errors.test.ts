@@ -12,7 +12,6 @@ import { describeDelivery, failureDetail } from "@/lib/provider-errors/describe"
 import {
   classifyFailure,
   failureOf,
-  isFinalRefusal,
   readZernioFailure,
   type ProviderFailure,
 } from "@/lib/provider-errors/failure";
@@ -179,27 +178,26 @@ describe("direct Meta errors", () => {
 describe("reasons", () => {
   const zernio = (failure: Partial<ProviderFailure>): ProviderFailure => ({ source: "ZERNIO", status: 400, ...failure });
 
-  it.each<[string, ProviderFailure, string, boolean]>([
-    ["button to a non-follower", zernio({ platformCode: 2, platformSubcode: 1545133, privateReplyConsumed: true }), "CANNOT_MESSAGE", true],
-    ["already replied", zernio({ platformCode: -1, platformSubcode: 2534023, privateReplyConsumed: true }), "PRIVATE_REPLY_USED", true],
-    ["consumed, no codes", zernio({ privateReplyConsumed: true }), "PRIVATE_REPLY_USED", true],
-    ["already replied, direct Meta", { source: "META", status: 400, platformCode: 100, platformSubcode: 2534023 }, "PRIVATE_REPLY_USED", true],
-    ["explicitly not consumed", zernio({ platformSubcode: 2534023, privateReplyConsumed: false }), "UNKNOWN", false],
-    ["commenter not found", zernio({ platformCode: 100, platformSubcode: 2534014 }), "CANNOT_MESSAGE", false],
-    ["declined", zernio({ platformCode: 200, platformSubcode: 2534066 }), "CANNOT_MESSAGE", false],
-    ["declined, direct Meta", { source: "META", status: 400, platformCode: 200, platformSubcode: 2534066 }, "UNKNOWN", false],
-    ["too old", zernio({ message: "The comment is older than 7 days." }), "CANNOT_MESSAGE", false],
-    ["window closed", zernio({ status: 403, platformCode: 10, platformSubcode: 2534022 }), "CANNOT_MESSAGE", false],
-    ["HTTP 429", zernio({ status: 429 }), "RATE_LIMITED", false],
-    ["Meta 613", zernio({ platformCode: 613 }), "RATE_LIMITED", false],
-    ["HTTP 401", zernio({ status: 401 }), "LOGIN_EXPIRED", false],
-    ["v1 upper-case code", zernio({ code: "ACCOUNT_DISCONNECTED" }), "LOGIN_EXPIRED", false],
-    ["Meta 190", { source: "META", status: 400, platformCode: 190 }, "LOGIN_EXPIRED", false],
-    ["HTTP 502", zernio({ status: 502 }), "TEMPORARY", false],
-    ["bare 400", zernio({}), "UNKNOWN", false],
-  ])("%s", (_, failure, reason, final) => {
+  it.each<[string, ProviderFailure, string]>([
+    ["button to a non-follower", zernio({ platformCode: 2, platformSubcode: 1545133, privateReplyConsumed: true }), "CANNOT_MESSAGE"],
+    ["already replied", zernio({ platformCode: -1, platformSubcode: 2534023, privateReplyConsumed: true }), "PRIVATE_REPLY_USED"],
+    ["consumed, no codes", zernio({ privateReplyConsumed: true }), "PRIVATE_REPLY_USED"],
+    ["already replied, direct Meta", { source: "META", status: 400, platformCode: 100, platformSubcode: 2534023 }, "PRIVATE_REPLY_USED"],
+    ["explicitly not consumed", zernio({ platformSubcode: 2534023, privateReplyConsumed: false }), "UNKNOWN"],
+    ["commenter not found", zernio({ platformCode: 100, platformSubcode: 2534014 }), "CANNOT_MESSAGE"],
+    ["declined", zernio({ platformCode: 200, platformSubcode: 2534066 }), "CANNOT_MESSAGE"],
+    ["declined, direct Meta", { source: "META", status: 400, platformCode: 200, platformSubcode: 2534066 }, "UNKNOWN"],
+    ["too old", zernio({ message: "The comment is older than 7 days." }), "CANNOT_MESSAGE"],
+    ["window closed", zernio({ status: 403, platformCode: 10, platformSubcode: 2534022 }), "CANNOT_MESSAGE"],
+    ["HTTP 429", zernio({ status: 429 }), "RATE_LIMITED"],
+    ["Meta 613", zernio({ platformCode: 613 }), "RATE_LIMITED"],
+    ["HTTP 401", zernio({ status: 401 }), "LOGIN_EXPIRED"],
+    ["v1 upper-case code", zernio({ code: "ACCOUNT_DISCONNECTED" }), "LOGIN_EXPIRED"],
+    ["Meta 190", { source: "META", status: 400, platformCode: 190 }, "LOGIN_EXPIRED"],
+    ["HTTP 502", zernio({ status: 502 }), "TEMPORARY"],
+    ["bare 400", zernio({}), "UNKNOWN"],
+  ])("%s", (_, failure, reason) => {
     expect(classifyFailure(failure)).toBe(reason);
-    expect(isFinalRefusal(failure)).toBe(final);
   });
 });
 

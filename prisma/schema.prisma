@@ -390,8 +390,6 @@ model DeliveryLog {
   // attempt succeeds, so SENT with a reason means "sent on a retry".
   failureReason String?
   failure       Json?
-  // Set when the provider said that no further DM attempt can work.
-  dmStoppedAt   DateTime?
 
   // The public comment reply is delivered independently of the DM, so its
   // outcome is tracked separately. publicReplySentAt makes it idempotent across

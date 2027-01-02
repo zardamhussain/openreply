@@ -64,7 +64,6 @@ import { ZernioApiError } from "@/lib/zernio/client";
 import { failureSummary } from "@/lib/provider-errors/describe";
 import {
   failureOf,
-  isFinalRefusal,
   reasonOf,
 } from "@/lib/provider-errors/failure";
 import {
@@ -418,7 +417,6 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
     const alreadyDmd = existingLog?.status === "SENT";
     const alreadyPublicReplied = Boolean(existingLog?.publicReplySentAt);
     const needsDm = !alreadyDmd && !existingLog?.deliveryUnconfirmed &&
-      !existingLog?.dmStoppedAt &&
       (existingLog?.attempts ?? 0) < MAX_COMMENT_SEND_ATTEMPTS;
 
     // Skip only when there is genuinely nothing left to do. A comment whose DM
@@ -582,15 +580,10 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
     const privateReplyUsedBy = await prisma.deliveryLog.findFirst({
       where: {
         commentId,
-        OR: [
-          { status: "SENT" },
-          { status: "FAILED", dmStoppedAt: { not: null } },
-        ],
+        status: "SENT",
         automationId: { not: automation.id },
       },
-      // A campaign that did send it is the better explanation.
-      orderBy: { sentAt: { sort: "asc", nulls: "last" } },
-      select: { status: true, automation: { select: { name: true } } },
+      select: { automation: { select: { name: true } } },
     });
     if (privateReplyUsedBy) {
       await prisma.deliveryLog.update({
@@ -600,14 +593,7 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
         data: {
           status: "SKIPPED_DEDUP",
           matchedKeyword: matchResult.matchedKeyword,
-          ...(privateReplyUsedBy.status === "FAILED"
-            ? {
-                dmStoppedAt: new Date(),
-                errorMessage: `Instagram refused the DM of another campaign (${privateReplyUsedBy.automation?.name ?? "unknown"}), which used up the one private reply it allows for this comment`,
-              }
-            : {
-                errorMessage: `Another campaign (${privateReplyUsedBy.automation?.name ?? "unknown"}) already sent the one private reply Instagram allows for this comment`,
-              }),
+          errorMessage: `Another campaign (${privateReplyUsedBy.automation?.name ?? "unknown"}) already sent the one private reply Instagram allows for this comment`,
         },
       });
       continue;
@@ -871,12 +857,13 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
     } catch (error) {
       const sendError = classifySendError(error);
       const hide = [commenterName, commentText];
-      // Only an explicit refusal that names the spent private reply ends the
-      // attempts. An uncertain delivery keeps its own, stricter rule.
-      const refusedForGood =
-        !delivered &&
-        isConfirmedSendRejection(sendError) &&
-        isFinalRefusal(failureOf(sendError));
+      // "Already used" on a retry only says what the first attempt did to the
+      // comment, so the reason of that attempt is the one to keep. Nor is there
+      // a refusal to store if the DM went out and only saving that failed.
+      const keepReason =
+        delivered ||
+        (Boolean(existingLog?.failureReason) &&
+          reasonOf(sendError) === "PRIVATE_REPLY_USED");
       logDeliveryFailure({
         leg: "dm",
         accountId: automation.socialAccountId,
@@ -897,14 +884,10 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
           status: delivered ? "SENT" : "FAILED",
           ...(delivered ? { sentAt: new Date() } : {}),
           errorMessage: formatError(sendError),
-          ...failureColumns(sendError, hide),
-          ...(refusedForGood ? { dmStoppedAt: new Date() } : {}),
+          ...(keepReason ? {} : failureColumns(sendError, hide)),
           deliveryUnconfirmed: isDeliveryUnconfirmed(sendError),
         },
       });
-      // The reason is stored and nothing is left to retry, so the job goes on
-      // with the other campaigns instead of failing.
-      if (refusedForGood) continue;
       throw sendError;
     }
   }

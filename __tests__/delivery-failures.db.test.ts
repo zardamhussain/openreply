@@ -101,7 +101,7 @@ const privateReplies = () => sends.filter((s) => s.path.endsWith("/private-reply
 const row = (commentId: string, automationId = "guide") =>
   state.db.deliveryLog.findUniqueOrThrow({ where: { automationId_commentId: { automationId, commentId } } });
 const used = async () =>
-  (await state.db.workspace.findUniqueOrThrow({ where: { id: "w" } })) as unknown as Record<string, unknown>;
+  (await state.db.workspace.findUniqueOrThrow({ where: { id: "w" } })).dmsSentThisPeriod;
 
 describe.skipIf(!url)("refused DMs", () => {
   let close: () => Promise<void>;
@@ -152,34 +152,57 @@ describe.skipIf(!url)("refused DMs", () => {
     await state.db.operationalEvent.deleteMany();
   });
 
-  it("stops after one DM when the private reply is spent, and still replies in public", async () => {
+  const spent = { error: "Already sent", code: "platform_api_error", platformError: { code: -1, error_subcode: 2534023 }, details: { privateReplyConsumed: true } };
+
+  it.each([
+    ["1545133", consumed, "CANNOT_MESSAGE"],
+    ["2534023", spent, "PRIVATE_REPLY_USED"],
+    ["10900", { platformError: { code: 10900 } }, "PRIVATE_REPLY_USED"],
+    ["only the flag", { details: { privateReplyConsumed: true } }, "PRIVATE_REPLY_USED"],
+  ])("retries a refusal marked as spent (%s), and a later success keeps its reason", async (name, body, reason) => {
+    const id = `retry-${name}`;
     const before = await used();
-    answers = [{ status: 400, body: consumed }, { status: 400, body: consumed }];
-    expect(await run("c1")).toBe("completed");
-    expect(await run("c1")).toBe("completed"); // a later webhook or sweep
-    expect(privateReplies()).toHaveLength(1);
-    expect(sends).toHaveLength(2);
-    // The opening DM itself is unchanged.
-    expect(privateReplies()[0].body).toMatchObject({ message: "Tap for the guide", buttons: [{ type: "postback", title: "Send it" }] });
-    expect(await row("c1")).toMatchObject({
-      status: "FAILED", attempts: 1, failureReason: "CANNOT_MESSAGE", deliveryUnconfirmed: false,
-      errorMessage: "ZernioApiError 400: Zernio request failed (HTTP 400)",
-      failure: { status: 400, platformCode: 2, platformSubcode: 1545133, privateReplyConsumed: true },
-    });
-    expect((await row("c1")).dmStoppedAt).not.toBeNull();
-    expect((await row("c1")).publicReplySentAt).not.toBeNull();
-    // The slot and the monthly quota go back once.
+    answers = [{ status: 400, body }];
+    expect(await run(id)).toBe("completed");
+    expect(privateReplies()).toHaveLength(2);
+    // The opening DM is unchanged on both attempts, and the public reply goes out once.
+    for (const { body: sent } of privateReplies())
+      expect(sent).toMatchObject({ message: "Tap for the guide", buttons: [{ type: "postback", title: "Send it" }] });
+    expect(sends).toHaveLength(3);
+    expect(await row(id)).toMatchObject({ status: "SENT", attempts: 2, errorMessage: null, failureReason: reason, failure: { status: 400 } });
+    // Only the refused attempt gives its slot and quota back.
     expect(state.releaseSlot).toHaveBeenCalledTimes(1);
-    expect({ ...(await used()), updatedAt: 0 }).toEqual({ ...before, updatedAt: 0 });
+    expect(await used()).toBe(before + 1);
+    expect(await run(id)).toBe("completed");
+    expect(privateReplies()).toHaveLength(2);
   });
 
-  it("does not try the same comment for another campaign once it is spent", async () => {
+  it("uses all three attempts, logs each, and keeps the reason that came first", async () => {
+    answers = [{ status: 400, body: consumed }, ...Array(4).fill({ status: 400, body: spent })];
+    expect(await run("c1")).toBe("failed");
+    await run("c1");
+    expect(privateReplies()).toHaveLength(3);
+    expect(await row("c1")).toMatchObject({
+      status: "FAILED", attempts: 3, failureReason: "CANNOT_MESSAGE", deliveryUnconfirmed: false,
+      errorMessage: "ZernioApiError 400: Zernio request failed (HTTP 400)",
+      failure: { platformCode: 2, platformSubcode: 1545133, privateReplyConsumed: true },
+    });
+    expect(
+      lines.filter((line) => line.includes("delivery_failed")).map((line) => {
+        const { attempt, platformSubcode } = JSON.parse(line.slice(line.indexOf("{")));
+        return [attempt, platformSubcode];
+      })
+    ).toEqual([[1, 1545133], [2, 2534023], [3, 2534023]]);
+  });
+
+  it("does not skip another campaign because the first one was refused", async () => {
     await state.db.automation.update({ where: { id: "second" }, data: { isActive: true } });
     try {
-      answers = [{ status: 400, body: consumed }];
-      expect(await run("c2")).toBe("completed");
-      expect(privateReplies()).toHaveLength(1);
-      expect(await row("c2", "second")).toMatchObject({ status: "SKIPPED_DEDUP", attempts: 0 });
+      answers = Array(3).fill({ status: 400, body: consumed });
+      expect(await run("c2")).toBe("failed");
+      expect(await run("c2")).toBe("completed"); // a later sweep reaches the second one
+      expect(privateReplies()).toHaveLength(4);
+      expect(await row("c2", "second")).toMatchObject({ status: "SENT", attempts: 1 });
     } finally {
       await state.db.automation.update({ where: { id: "second" }, data: { isActive: false } });
     }
@@ -189,7 +212,7 @@ describe.skipIf(!url)("refused DMs", () => {
     answers = [{ status: 400, body: unknown }];
     expect(await run("c3")).toBe("completed");
     expect(privateReplies()).toHaveLength(2);
-    expect(await row("c3")).toMatchObject({ status: "SENT", attempts: 2, errorMessage: null, failureReason: "UNKNOWN", dmStoppedAt: null });
+    expect(await row("c3")).toMatchObject({ status: "SENT", attempts: 2, errorMessage: null, failureReason: "UNKNOWN" });
     expect(await run("c3")).toBe("completed");
     expect(privateReplies()).toHaveLength(2);
   });
@@ -216,19 +239,18 @@ describe.skipIf(!url)("refused DMs", () => {
   });
 
   it("sends once when two jobs for a comment run side by side", async () => {
-    answers = [{ status: 400, body: consumed }];
     await Promise.all([run("c6"), run("c6")]);
     expect(privateReplies()).toHaveLength(1);
   });
 
   it("writes one log line per failure, without text, names or secrets", async () => {
     answers = [{ status: 400, body: consumed }];
-    await run("c7");
+    await run("c7"); // sent on the second attempt
     const found = lines.filter((line) => line.includes("delivery_failed"));
     expect(found).toHaveLength(1);
     expect(JSON.parse(found[0].slice(found[0].indexOf("{")))).toMatchObject({
       leg: "dm", accountId: "a", campaignId: "guide", commentId: "c7", attempt: 1,
-      reason: "CANNOT_MESSAGE", final: true, status: 400, platformCode: 2, platformSubcode: 1545133,
+      reason: "CANNOT_MESSAGE", status: 400, platformCode: 2, platformSubcode: 1545133,
     });
     answers = Array(3).fill({ status: 400, body: unknown });
     await run("c8");
@@ -245,9 +267,8 @@ describe.skipIf(!url)("refused DMs", () => {
   });
 
   it("keeps expected refusals out of Diagnostics' failures but counts them", async () => {
-    answers = [{ status: 400, body: { ...consumed, details: {}, platformError: { code: 100, error_subcode: 2534014 } } }, { status: 400, body: consumed }];
+    answers = Array(3).fill({ status: 400, body: consumed });
     await run("c9");
-    expect(privateReplies()).toHaveLength(2); // not final, so it was tried again
     expect(state.alert).not.toHaveBeenCalled();
     expect(await state.db.operationalEvent.count()).toBe(0);
     const { data } = await (await diagnostics()).json();

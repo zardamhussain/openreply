@@ -51,10 +51,12 @@ never read `error_user_msg`: it can name the person.
 provider. A later success keeps the reason, so `SENT` with a reason was sent on
 a retry. `publicReplyFailure` holds the same for the public reply.
 
-Attempts stop early only when the answer says that the comment's private reply
-is spent: `privateReplyConsumed: true`, or Meta 1545133, 2534023 or 10900, which
-Zernio documents as the same statement. `dmStoppedAt` then blocks every later
-job and sweep for that DM. All other refusals keep the three attempts.
+A reason never changes the retries. This includes answers saying that the
+comment's private reply is spent (`privateReplyConsumed: true`, or Meta 1545133,
+2534023 or 10900): first DMs refused with a 400 have gone out on a later attempt,
+perhaps after this same answer. If a retry is refused with `PRIVATE_REPLY_USED`,
+the earlier reason stays on the row, because that is what has to be explained.
+Every attempt, with its number and codes, is in the worker log.
 
 `CANNOT_MESSAGE` and `PRIVATE_REPLY_USED` are expected at volume. They stay
 `FAILED` in DM Logs, raise no worker alert, and are counted on their own in

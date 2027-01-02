@@ -140,12 +140,11 @@ export function readMetaFailure({
 }
 
 /**
- * True only when the answer itself says another try cannot work, because the
- * comment's one private reply is spent. Other refusals keep their retries:
- * many first DMs refused with a 400 went out on the second attempt.
+ * Whether the answer says that the comment's one private reply is spent. This
+ * only names the reason. It must not stop retries: first DMs refused with a 400
+ * have gone out on a later attempt, perhaps after this same answer.
  */
-export function isFinalRefusal(failure: ProviderFailure | undefined): boolean {
-  if (!failure) return false;
+function saysReplyIsSpent(failure: ProviderFailure): boolean {
   if (failure.privateReplyConsumed !== undefined)
     return failure.privateReplyConsumed;
   // The codes Zernio documents as the same statement.
@@ -160,7 +159,7 @@ export function classifyFailure(failure: ProviderFailure): FailureReason {
   const { status, platformCode, platformSubcode, message = "" } = failure;
   const code = failure.code?.toLowerCase() ?? "";
   if (platformSubcode === NOT_A_FOLLOWER) return "CANNOT_MESSAGE";
-  if (isFinalRefusal(failure)) return "PRIVATE_REPLY_USED";
+  if (saysReplyIsSpent(failure)) return "PRIVATE_REPLY_USED";
   if (
     status === 429 ||
     code === "rate_limited" ||

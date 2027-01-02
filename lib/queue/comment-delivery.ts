@@ -17,7 +17,6 @@ export async function claimCommentDelivery(
         ? {
             status: { not: "SENT" as const },
             deliveryUnconfirmed: false,
-            dmStoppedAt: null,
             attempts: { lt: MAX_COMMENT_SEND_ATTEMPTS },
           }
         : { publicReplySentAt: null, publicReplyDeliveryUnconfirmed: false }),

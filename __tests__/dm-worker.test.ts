@@ -932,7 +932,7 @@ describe("DM Worker — one private reply per comment", () => {
     mockPrisma.deliveryLog.findFirst.mockImplementation(
       async (args: { where?: { commentId?: string } } = {}) =>
         args.where?.commentId
-          ? { status: "SENT", automation: { name: "openreply 1" } }
+          ? { automation: { name: "openreply 1" } }
           : { commenterName: "commenter_user" }
     );
 

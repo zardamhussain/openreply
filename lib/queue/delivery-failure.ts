@@ -3,7 +3,6 @@ import {
   classifyFailure,
   EXPECTED_REASONS,
   failureOf,
-  isFinalRefusal,
   reasonOf,
   type ProviderFailure,
 } from "@/lib/provider-errors/failure";
@@ -87,7 +86,6 @@ export function logDeliveryFailure({
       commentId,
       attempt,
       reason: failure ? classifyFailure(failure) : "NOT_FROM_PROVIDER",
-      final: isFinalRefusal(failure),
       // Another error's text could quote data, so only its class is logged.
       ...(failure ?? { error: error instanceof Error ? error.name : "unknown" }),
     })}`

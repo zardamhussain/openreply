@@ -103,6 +103,8 @@ describe.skipIf(!url)("scheduled posts database lifecycle", () => {
   beforeAll(async () => {
     sql = new Client({ connectionString: url });
     await sql.connect();
+    // now() is written to columns without a time zone, which Prisma reads as UTC.
+    await sql.query("SET TIME ZONE 'UTC'");
     await sql.query('CREATE SCHEMA "' + schema + '"');
     await sql.query('SET search_path TO "' + schema + '"');
     const root = path.join(__dirname, "..", "prisma", "migrations");
