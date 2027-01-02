@@ -12,7 +12,7 @@ import AccountSelect, { type AccountOption, type AccountsResponse } from "@/comp
 import { fetchApi, peekApi } from "@/lib/api-cache";
 import StatusBadge from "@/components/status-badge";
 import DeliveryFailure from "@/components/delivery-failure";
-import type { ProviderFailure } from "@/lib/provider-errors/failure";
+import type { StoredFailure } from "@/lib/provider-errors/failure";
 
 interface DeliveryLog {
   id: string;
@@ -22,7 +22,7 @@ interface DeliveryLog {
   status: string;
   errorMessage: string | null;
   failureReason: string | null;
-  failure: ProviderFailure | null;
+  failure: StoredFailure | null;
   deliveryUnconfirmed: boolean;
   createdAt: string;
   automation: { name: string; keywords: string[] };

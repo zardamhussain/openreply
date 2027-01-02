@@ -658,5 +658,6 @@
   "Details": "Detalhes",
   "Refused By Instagram's Rules": "Recusadas pelas regras do Instagram",
   "DMs from the last 7 days that Instagram does not allow. They are not a fault of the system.": "DMs dos últimos 7 dias que o Instagram não permite. Não são uma falha do sistema.",
-  "Instagram's 24-hour window for messaging this person has closed.": "A janela de 24 horas do Instagram para enviar mensagens a esta pessoa se encerrou."
+  "Instagram's 24-hour window for messaging this person has closed.": "A janela de 24 horas do Instagram para enviar mensagens a esta pessoa se encerrou.",
+  "Attempt {attempt}: {codes}": "Tentativa {attempt}: {codes}"
 }

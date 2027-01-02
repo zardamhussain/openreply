@@ -13,6 +13,7 @@ const state = vi.hoisted(() => ({
   failed: undefined as unknown,
   alert: vi.fn(),
   releaseSlot: vi.fn(),
+  reserve: vi.fn(),
 }));
 vi.mock("@/lib/db/client", () => ({
   get prisma() {
@@ -27,7 +28,7 @@ vi.mock("@/lib/ops/worker-health", () => ({
   getWorkerHealth: async () => null,
 }));
 vi.mock("@/lib/utils/rate-limiter", () => ({
-  reserveDMSlot: async () => ({ allowed: true, reserved: true }),
+  reserveDMSlot: state.reserve,
   releaseDMSlot: state.releaseSlot,
 }));
 vi.mock("@/lib/queue/client", async (original) => ({
@@ -52,6 +53,7 @@ vi.mock("bullmq", async (original) => ({
   },
 }));
 import { GET as diagnostics } from "@/app/api/admin/diagnostics/route";
+import { describeDelivery } from "@/lib/provider-errors/describe";
 import { createDMWorker } from "@/lib/queue/dm-worker";
 import { reconcileComments } from "@/lib/polling/comment-reconciler";
 import { writeSweepFailures } from "@/lib/polling/sweep-failures";
@@ -149,6 +151,7 @@ describe.skipIf(!url)("refused DMs", () => {
     answers = []; sends = []; lines = []; sweepAnswer = null;
     state.alert.mockClear();
     state.releaseSlot.mockClear();
+    state.reserve.mockReset().mockResolvedValue({ allowed: true, reserved: true });
     await state.db.operationalEvent.deleteMany();
   });
 
@@ -193,6 +196,68 @@ describe.skipIf(!url)("refused DMs", () => {
         return [attempt, platformSubcode];
       })
     ).toEqual([[1, 1545133], [2, 2534023], [3, 2534023]]);
+  });
+
+  const notEligible = { error: "Not eligible", code: "platform_api_error", platformError: { code: 100, error_subcode: 2534025 } };
+  const notFound = { error: "Commenter not found", code: "platform_api_error", platformError: { code: 100, error_subcode: 2534014 } };
+  const cause = { platformCode: 2, platformSubcode: 1545133, privateReplyConsumed: true };
+
+  it.each([
+    ["2534025", [notEligible, notFound], { attempt: 3, platformCode: 100, platformSubcode: 2534014 }],
+    ["2534014", [notFound, notEligible], { attempt: 3, platformCode: 100, platformSubcode: 2534025 }],
+  ])("keeps 2/1545133 as the reason when the retry fails with 100/%s", async (name, later, latest) => {
+    const id = `cause-${name}`;
+    answers = [consumed, ...later].map((body) => ({ status: 400, body }));
+    expect(await run(id)).toBe("failed");
+    expect(privateReplies()).toHaveLength(3);
+    const stored = await row(id);
+    expect(stored).toMatchObject({ status: "FAILED", attempts: 3, failureReason: "CANNOT_MESSAGE", failure: { ...cause, latest } });
+    const shown = describeDelivery(stored as unknown as Parameters<typeof describeDelivery>[0]);
+    expect(shown.sentence).toMatch(/does not follow the account/);
+    expect(shown.detail).toContain("Meta 2/1545133");
+    expect(shown.latest).toMatchObject({ attempt: 3, codes: expect.stringContaining(`Meta 100/${latest.platformSubcode}`) });
+    expect(JSON.stringify(stored.failure)).not.toContain(TOKEN);
+  });
+
+  it("keeps 2/1545133 when a retry after another refusal succeeds", async () => {
+    answers = [{ status: 400, body: consumed }, { status: 400, body: notEligible }];
+    expect(await run("cause-sent")).toBe("completed");
+    expect(await row("cause-sent")).toMatchObject({
+      status: "SENT", attempts: 3, errorMessage: null, failureReason: "CANNOT_MESSAGE",
+      failure: { ...cause, latest: { attempt: 2, platformSubcode: 2534025 } },
+    });
+  });
+
+  it("keeps the cause when a retry fails on our side", async () => {
+    answers = [{ status: 400, body: consumed }];
+    state.reserve.mockResolvedValueOnce({ allowed: true, reserved: true }).mockRejectedValueOnce(new Error("redis down"));
+    expect(await run("cause-ours")).toBe("completed");
+    expect(state.reserve).toHaveBeenCalledTimes(3);
+    expect(await row("cause-ours")).toMatchObject({ status: "SENT", failureReason: "CANNOT_MESSAGE", failure: cause });
+  });
+
+  it("keeps the cause stored by a job that ran beside this one", async () => {
+    answers = [{ status: 400, body: consumed }, { status: 400, body: notEligible }];
+    const handle = state.handle as (job: unknown) => Promise<void>;
+    const data = { instagramAccountId: "ig", accountConnectionId: "a", commentId: "cause-beside", commentText: "GUIDE", commenterId: "p", commenterName: "Jane Doe", mediaId: "post" };
+    const job = (id: string) => ({ id, name: "process-comment", attemptsMade: 0, data });
+    // The second job has read the row, then waits while the first one fails.
+    let go = () => {};
+    state.reserve.mockImplementationOnce(() => new Promise((resolve) => { go = () => resolve({ allowed: true, reserved: true }); }));
+    const second = handle(job("second")).catch((error) => error);
+    await vi.waitFor(() => expect(state.reserve).toHaveBeenCalledTimes(1));
+    await expect(handle(job("first"))).rejects.toThrow("HTTP 400");
+    go();
+    await second;
+    expect(await row("cause-beside")).toMatchObject({ failureReason: "CANNOT_MESSAGE", failure: { ...cause, latest: { platformSubcode: 2534025 } } });
+  });
+
+  it("still stores the last failure when the first is not the cause", async () => {
+    answers = [{ status: 400, body: unknown }, { status: 400, body: notFound }, { status: 401, body: {} }];
+    await run("no-cause");
+    const { failureReason, failure } = await row("no-cause");
+    expect(failureReason).toBe("LOGIN_EXPIRED");
+    expect(failure).toEqual({ source: "ZERNIO", status: 401 });
   });
 
   it("does not skip another campaign because the first one was refused", async () => {

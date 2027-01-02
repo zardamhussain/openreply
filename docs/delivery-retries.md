@@ -54,8 +54,13 @@ a retry. `publicReplyFailure` holds the same for the public reply.
 A reason never changes the retries. This includes answers saying that the
 comment's private reply is spent (`privateReplyConsumed: true`, or Meta 1545133,
 2534023 or 10900): first DMs refused with a 400 have gone out on a later attempt,
-perhaps after this same answer. If a retry is refused with `PRIVATE_REPLY_USED`,
-the earlier reason stays on the row, because that is what has to be explained.
+perhaps after this same answer.
+
+After a button to a non-follower is refused (1545133), retries fail with other
+codes, such as 100/2534025 or 100/2534014. So a stored reason with 1545133 or a
+spent private reply is never replaced, and no reason is replaced by
+`PRIVATE_REPLY_USED`. The newest attempt is then kept in `failure.latest`, with
+its number. Otherwise the last failure is the one stored.
 Every attempt, with its number and codes, is in the worker log.
 
 `CANNOT_MESSAGE` and `PRIVATE_REPLY_USED` are expected at volume. They stay

@@ -8,7 +8,7 @@ export default function DeliveryFailure(
   props: Parameters<typeof describeDelivery>[0]
 ) {
   const { t } = useI18n();
-  const { sentence, detail } = describeDelivery(props);
+  const { sentence, detail, latest } = describeDelivery(props);
   return (
     <div className="text-xs">
       <p className="text-foreground">{t(sentence)}</p>
@@ -18,6 +18,11 @@ export default function DeliveryFailure(
             {t("Details")}
           </summary>
           <p className="mt-1 break-words">{detail}</p>
+          {latest && (
+            <p className="mt-1 break-words">
+              {t("Attempt {attempt}: {codes}", latest)}
+            </p>
+          )}
         </details>
       )}
     </div>

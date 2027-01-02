@@ -29,6 +29,12 @@ export interface ProviderFailure {
   traceId?: string;
 }
 
+/** What DeliveryLog.failure holds. */
+export interface StoredFailure extends ProviderFailure {
+  /** The newest attempt, when this answer is kept as the cause. */
+  latest?: ProviderFailure & { attempt: number };
+}
+
 /**
  * Refusals that follow from Instagram's rules about a person or a comment. They
  * are normal at volume and are not a fault of the system.
@@ -153,6 +159,15 @@ function saysReplyIsSpent(failure: ProviderFailure): boolean {
     failure.platformSubcode === ALREADY_REPLIED ||
     failure.platformCode === PRIVATE_REPLY_SPENT_CODE
   );
+}
+
+/**
+ * Whether later answers must leave this one in place. Once a button to a
+ * non-follower is refused, or the private reply is spent, a retry fails with
+ * "commenter not found" or "not eligible", which hides the cause.
+ */
+export function isTrueCause(failure: ProviderFailure): boolean {
+  return failure.platformSubcode === NOT_A_FOLLOWER || saysReplyIsSpent(failure);
 }
 
 export function classifyFailure(failure: ProviderFailure): FailureReason {

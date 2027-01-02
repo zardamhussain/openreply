@@ -67,10 +67,11 @@ import {
   reasonOf,
 } from "@/lib/provider-errors/failure";
 import {
+  columnsWithoutProvider,
   failureColumns,
   isExpectedRefusal,
   logDeliveryFailure,
-  NO_PROVIDER_FAILURE,
+  nextFailureColumns,
   publicReplyFailureColumn,
 } from "./delivery-failure";
 
@@ -453,7 +454,7 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
         update: {
           status: "FAILED",
           errorMessage: "No Instagram access token available",
-          ...NO_PROVIDER_FAILURE,
+          ...columnsWithoutProvider(existingLog),
         },
       });
       continue;
@@ -488,7 +489,7 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
         update: {
           status: "FAILED",
           errorMessage: "Failed to decrypt Instagram access token",
-          ...NO_PROVIDER_FAILURE,
+          ...columnsWithoutProvider(existingLog),
         },
       });
       continue;
@@ -635,7 +636,7 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
         data: {
           status: "FAILED",
           errorMessage: formatError(error),
-          ...NO_PROVIDER_FAILURE,
+          ...columnsWithoutProvider(existingLog),
         },
       });
       throw error;
@@ -857,19 +858,13 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
     } catch (error) {
       const sendError = classifySendError(error);
       const hide = [commenterName, commentText];
-      // "Already used" on a retry only says what the first attempt did to the
-      // comment, so the reason of that attempt is the one to keep. Nor is there
-      // a refusal to store if the DM went out and only saving that failed.
-      const keepReason =
-        delivered ||
-        (Boolean(existingLog?.failureReason) &&
-          reasonOf(sendError) === "PRIVATE_REPLY_USED");
+      const attempt = (existingLog?.attempts ?? 0) + 1;
       logDeliveryFailure({
         leg: "dm",
         accountId: automation.socialAccountId,
         campaignId: automation.id,
         commentId,
-        attempt: (existingLog?.attempts ?? 0) + 1,
+        attempt,
         error: sendError,
         hide,
       });
@@ -878,13 +873,24 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
         if (rateLimit?.reserved) await releaseDMSlot(slotKey(automation.socialAccount));
         await releaseWorkspaceDMReservation(automation.workspaceId, usage.periodStart);
       }
+      // Read again: a job that ran beside this one may have stored the cause
+      // after existingLog was read.
+      const log = await prisma.deliveryLog
+        .findUnique({
+          where: { automationId_commentId: { automationId: automation.id, commentId } },
+          select: { failure: true },
+        })
+        .catch(() => existingLog);
       await prisma.deliveryLog.update({
         where: { automationId_commentId: { automationId: automation.id, commentId } },
         data: {
           status: delivered ? "SENT" : "FAILED",
           ...(delivered ? { sentAt: new Date() } : {}),
           errorMessage: formatError(sendError),
-          ...(keepReason ? {} : failureColumns(sendError, hide)),
+          // Nothing was refused if the DM went out and only saving that failed.
+          ...(delivered
+            ? {}
+            : nextFailureColumns({ log, error: sendError, hide, attempt })),
           deliveryUnconfirmed: isDeliveryUnconfirmed(sendError),
         },
       });
@@ -1508,7 +1514,7 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
         update: {
           status: "FAILED",
           errorMessage: "No Instagram access token available",
-          ...NO_PROVIDER_FAILURE,
+          ...columnsWithoutProvider(existingLog),
         },
       });
       continue;
@@ -1537,7 +1543,7 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
         update: {
           status: "FAILED",
           errorMessage: "Failed to decrypt Instagram access token",
-          ...NO_PROVIDER_FAILURE,
+          ...columnsWithoutProvider(existingLog),
         },
       });
       continue;
@@ -1687,14 +1693,14 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
           status: "FAILED",
           attempts: job.attemptsMade + 1,
           errorMessage: formatError(error),
-          ...failureColumns(error, hide),
+          ...nextFailureColumns({ log: existingLog, error, hide, attempt: job.attemptsMade + 1 }),
           deliveryUnconfirmed: isDeliveryUnconfirmed(error),
         },
         update: {
           status: "FAILED",
           attempts: job.attemptsMade + 1,
           errorMessage: formatError(error),
-          ...failureColumns(error, hide),
+          ...nextFailureColumns({ log: existingLog, error, hide, attempt: job.attemptsMade + 1 }),
           deliveryUnconfirmed: isDeliveryUnconfirmed(error),
         },
       });

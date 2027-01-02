@@ -3,13 +3,15 @@ import {
   classifyFailure,
   EXPECTED_REASONS,
   failureOf,
+  isTrueCause,
   reasonOf,
   type ProviderFailure,
+  type StoredFailure,
 } from "@/lib/provider-errors/failure";
 import { safeMessage } from "@/lib/provider-errors/redact";
 
 /** For a failure that did not come from Zernio or Meta: clears an older reason. */
-export const NO_PROVIDER_FAILURE = {
+const NO_PROVIDER_FAILURE = {
   failureReason: null,
   failure: Prisma.DbNull,
 };
@@ -36,7 +38,51 @@ export function failureColumns(
   };
 }
 
-/** The same for the public reply, which has one column. */
+interface FailureRow {
+  failureReason?: string | null;
+  failure?: unknown;
+}
+
+const storedFailure = (log: FailureRow | null | undefined) =>
+  (log?.failure ?? undefined) as StoredFailure | undefined;
+
+/** For an attempt that failed before it reached a provider. */
+export function columnsWithoutProvider(log: FailureRow | null | undefined) {
+  const stored = storedFailure(log);
+  return stored && isTrueCause(stored) ? {} : NO_PROVIDER_FAILURE;
+}
+
+/**
+ * The columns after another failed attempt. The stored reason stays if it is
+ * the true cause, or if this answer only says that the reply is already used.
+ * This attempt is then added to it as `latest`.
+ */
+export function nextFailureColumns({
+  log,
+  error,
+  hide,
+  attempt,
+}: {
+  log: FailureRow | null | undefined;
+  error: unknown;
+  hide: (string | null | undefined)[];
+  attempt: number;
+}) {
+  const stored = storedFailure(log);
+  const keep =
+    stored && (isTrueCause(stored) || reasonOf(error) === "PRIVATE_REPLY_USED");
+  if (!keep) return failureColumns(error, hide);
+  const failure = failureWithout(error, hide);
+  if (!failure) return {};
+  return {
+    failure: {
+      ...stored,
+      latest: { attempt, ...failure },
+    } as unknown as Prisma.InputJsonObject,
+  };
+}
+
+/** The reason of a failed public reply, which has one column. */
 export function publicReplyFailureColumn(
   error: unknown,
   hide: (string | null | undefined)[] = []

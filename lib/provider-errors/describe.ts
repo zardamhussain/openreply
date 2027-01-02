@@ -7,6 +7,7 @@ import {
   WINDOW_CLOSED,
   type FailureReason,
   type ProviderFailure,
+  type StoredFailure,
 } from "./failure";
 
 const SENTENCES = {
@@ -48,7 +49,7 @@ export function failureSummary(failure: ProviderFailure): string {
 
 interface DeliveryFailureRow {
   failureReason?: string | null;
-  failure?: ProviderFailure | null;
+  failure?: StoredFailure | null;
   errorMessage: string | null;
   deliveryUnconfirmed?: boolean;
 }
@@ -58,6 +59,21 @@ interface DeliveryFailureRow {
  * stored have only the error text, so the codes in it are used where present.
  */
 export function describeDelivery(row: DeliveryFailureRow): {
+  sentence: StaticMessageKey;
+  detail: string | null;
+  /** The latest attempt, if it failed differently from the one shown. */
+  latest?: { attempt: number; codes: string };
+} {
+  const latest = row.failure?.latest;
+  return {
+    ...describeCause(row),
+    ...(latest
+      ? { latest: { attempt: latest.attempt, codes: failureDetail(latest) } }
+      : {}),
+  };
+}
+
+function describeCause(row: DeliveryFailureRow): {
   sentence: StaticMessageKey;
   detail: string | null;
 } {

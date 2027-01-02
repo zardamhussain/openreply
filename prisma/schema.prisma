@@ -385,8 +385,9 @@ model DeliveryLog {
   sentAt        DateTime?
   errorMessage  String?
 
-  // Why the provider refused the last failed DM: a FailureReason, and the safe
-  // fields of its answer (lib/provider-errors/failure.ts). Kept when a later
+  // Why the provider refused the DM: a FailureReason, and the safe fields of
+  // its answer (lib/provider-errors/failure.ts). The last failure, unless an
+  // earlier one is the true cause (docs/delivery-retries.md). Kept when a later
   // attempt succeeds, so SENT with a reason means "sent on a retry".
   failureReason String?
   failure       Json?

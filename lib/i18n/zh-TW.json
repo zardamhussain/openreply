@@ -658,5 +658,6 @@
   "Details": "詳細資料",
   "Refused By Instagram's Rules": "因 Instagram 規則而遭拒",
   "DMs from the last 7 days that Instagram does not allow. They are not a fault of the system.": "過去 7 天內 Instagram 不允許的私訊。這不是系統故障。",
-  "Instagram's 24-hour window for messaging this person has closed.": "可傳訊息給這個人的 Instagram 24 小時期限已過。"
+  "Instagram's 24-hour window for messaging this person has closed.": "可傳訊息給這個人的 Instagram 24 小時期限已過。",
+  "Attempt {attempt}: {codes}": "第 {attempt} 次嘗試：{codes}"
 }

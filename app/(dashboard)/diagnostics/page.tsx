@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import StatusBadge from "@/components/status-badge";
 import DeliveryFailure from "@/components/delivery-failure";
 import { failureDetail, failureSentence } from "@/lib/provider-errors/describe";
-import type { FailureReason, ProviderFailure } from "@/lib/provider-errors/failure";
+import type { FailureReason, ProviderFailure, StoredFailure } from "@/lib/provider-errors/failure";
 
 interface DiagnosticsData {
   queueCounts: Record<string, number>;
@@ -41,7 +41,7 @@ interface DiagnosticsData {
     commentText: string;
     errorMessage: string | null;
     failureReason: string | null;
-    failure: ProviderFailure | null;
+    failure: StoredFailure | null;
     deliveryUnconfirmed: boolean;
     updatedAt: string;
     automation: { name: string };

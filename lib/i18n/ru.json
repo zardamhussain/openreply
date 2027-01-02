@@ -658,5 +658,6 @@
   "Details": "Подробности",
   "Refused By Instagram's Rules": "Отклонено по правилам Instagram",
   "DMs from the last 7 days that Instagram does not allow. They are not a fault of the system.": "Сообщения за последние 7 дней, которые Instagram не разрешает. Это не сбой системы.",
-  "Instagram's 24-hour window for messaging this person has closed.": "24-часовое окно Instagram для сообщений этому человеку закрылось."
+  "Instagram's 24-hour window for messaging this person has closed.": "24-часовое окно Instagram для сообщений этому человеку закрылось.",
+  "Attempt {attempt}: {codes}": "Попытка {attempt}: {codes}"
 }
